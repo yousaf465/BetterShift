@@ -2,7 +2,13 @@ name: Android offline APK
 
 on:
   push:
-    branches: [main, feat/android-offline-sync]
+    branches: [main, feat/android-stable-signing-updates-signups]
+    paths:
+      - 'android/**'
+      - 'settings.gradle'
+      - 'build.gradle'
+      - '.github/workflows/android-apk.yml'
+  pull_request:
     paths:
       - 'android/**'
       - 'settings.gradle'
@@ -16,7 +22,8 @@ permissions:
   contents: write
 
 jobs:
-  debug-apk:
+  android-apk:
+    # A new Android release triggers 'published'; do not recursively rebuild it.
     if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'android-')
     runs-on: ubuntu-latest
     steps:
@@ -34,28 +41,88 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
           test -n "$SDKMANAGER"
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-      - name: Build installable debug APK
+      - name: Build and validate debug APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.3.0' }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.4.0' }}
         run: gradle --no-daemon :android:assembleDebug
-      - name: Upload APK
+      - name: Upload debug build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BetterShift-Offline-debug-apk
+          name: BetterShift-Android-debug
           path: android/build/outputs/apk/debug/android-debug.apk
           retention-days: 30
           if-no-files-found: error
-      - name: Publish APK
-        if: github.ref == 'refs/heads/main' || github.event_name == 'release'
+
+      - name: Check whether stable signing is configured
+        if: github.event_name != 'pull_request'
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Stable signing not configured; upload the four ANDROID_* secrets to publish installable release upgrades."
+          fi
+      - name: Decode signing key into temporary runner storage
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/bettershift-release.jks"
+          test -s "$RUNNER_TEMP/bettershift-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/bettershift-release.jks" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.4.0' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle --no-daemon :android:assembleRelease
+          APK="android/build/outputs/apk/release/android-release.apk"
+          test -s "$APK"
+          "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          cp "$APK" BetterShift-Android-signed.apk
+          printf '%s\n' "$GITHUB_RUN_NUMBER" > BetterShift-Android-version.txt
+          sha256sum BetterShift-Android-signed.apk > BetterShift-Android-sha256.txt
+      - name: Upload signed build artifact
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterShift-Android-signed
+          path: |
+            BetterShift-Android-signed.apk
+            BetterShift-Android-version.txt
+            BetterShift-Android-sha256.txt
+          retention-days: 90
+          if-no-files-found: error
+      - name: Publish signed APK on GitHub release
+        if: steps.signing.outputs.enabled == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
         run: |
-          cp android/build/outputs/apk/debug/android-debug.apk BetterShift-Android.apk
           if [ -n "$RELEASE_TAG" ]; then
-            gh release upload "$RELEASE_TAG" BetterShift-Android.apk --clobber
+            gh release upload "$RELEASE_TAG" \
+              BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt --clobber
           else
-            TAG="android-0.3.0-$GITHUB_RUN_NUMBER"
-            gh release create "$TAG" BetterShift-Android.apk --target "$GITHUB_SHA" --title "BetterShift Android build $GITHUB_RUN_NUMBER" --notes "Debug-signed preview; online original web UI and offline native calendar." --prerelease
+            TAG="android-v0.4.0-$GITHUB_RUN_NUMBER"
+            gh release create "$TAG" \
+              BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt \
+              --target "$GITHUB_SHA" \
+              --title "BetterShift Android 0.4.0 (build $GITHUB_RUN_NUMBER)" \
+              --notes "Stable-key signed APK. Original BetterShift web UI online, offline shift and signup queue. See android/README.md." \
+              --prerelease
           fi
+      - name: Delete temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bettershift-release.jks"
