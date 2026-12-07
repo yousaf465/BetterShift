@@ -77,7 +77,7 @@ public final class SyncClient {
             if (status < 200 || status >= 300) {
                 String msg = response.length() > 220 ? response.substring(0, 220) : response;
                 try { msg = new JSONObject(response).optString("error", msg); } catch (JSONException ignored) { }
-                throw new ApiError(status, "HTTP " + status + ": " + msg);
+                throw new ApiError(status, "HTTP " + status + " at " + path + ": " + msg);
             }
             return response;
         } finally { connection.disconnect(); }
@@ -105,8 +105,25 @@ public final class SyncClient {
         synchronized (SYNC_LOCK) { return syncLocked(); }
     }
 
+    private JSONObject mobileSession() throws Exception {
+        try {
+            return requestObject("GET", "/api/auth/mobile-session", null);
+        } catch (ApiError e) {
+            if (e.status != 404) throw e;
+        }
+        String raw = request("GET", "/api/auth/get-session", null);
+        if ("null".equals(raw.trim()) || raw.trim().isEmpty()) {
+            throw new Exception("Legacy server: sign in first. Anonymous legacy servers are not yet supported.");
+        }
+        JSONObject legacy = new JSONObject(raw);
+        JSONObject user = legacy.optJSONObject("user");
+        String id = user == null ? "" : user.optString("id", "");
+        if (id.isEmpty()) throw new Exception("Legacy server: sign in to verify your account");
+        return new JSONObject().put("authenticated", true).put("accountId", id);
+    }
+
     private String syncLocked() throws Exception {
-        JSONObject session = requestObject("GET", "/api/auth/mobile-session", null);
+        JSONObject session = mobileSession();
         if (!session.optBoolean("authenticated", false)) throw new Exception("Please sign in to BetterShift before syncing");
         String identity = base + "|" + session.optString("accountId", "");
         String prior = preferences.getString("accountKey", "");
