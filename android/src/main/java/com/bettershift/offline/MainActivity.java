@@ -64,7 +64,9 @@ public final class MainActivity extends Activity {
         BackgroundSyncService.schedule(this);
         buildUi();
         refreshUi();
+        if (saved == null && !base().isEmpty() && prefs.getBoolean("webDefault", true)) openWeb();
     }
+    private void openWeb(){startActivity(new Intent(this, WebActivity.class));}
 
     private Button button(String label, LinearLayout parent, View.OnClickListener onClick) {
         Button b = new Button(this);
@@ -110,6 +112,7 @@ public final class MainActivity extends Activity {
         header.addView(logo,new LinearLayout.LayoutParams(dp(34),dp(34)));
         calendarSpinner=new Spinner(this); calendarSpinner.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ink));
         header.addView(calendarSpinner,new LinearLayout.LayoutParams(0,dp(48),1));
+        control("Web",header,()->{if(base().isEmpty())configureServer();else openWeb();});
         control("↻",header,()->syncNow());
         control("⚙",header,()->new AlertDialog.Builder(this).setTitle("BetterShift settings").setItems(new String[]{"Server","Sign in","Sync now","Toggle dark mode"},(d,i)->{
             if(i==0)configureServer(); if(i==1)launchLogin(); if(i==2)syncNow(); if(i==3){prefs.edit().putBoolean("dark",!dark).apply();recreate();}
