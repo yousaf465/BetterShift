@@ -8,6 +8,8 @@ on:
       - 'settings.gradle'
       - 'build.gradle'
       - '.github/workflows/android-apk.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +17,7 @@ permissions:
 
 jobs:
   debug-apk:
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'android-')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +35,9 @@ jobs:
           test -n "$SDKMANAGER"
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
       - name: Build installable debug APK
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.3.0' }}
         run: gradle --no-daemon :android:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -40,16 +46,16 @@ jobs:
           path: android/build/outputs/apk/debug/android-debug.apk
           retention-days: 30
           if-no-files-found: error
-      - name: Publish versioned preview APK to GitHub Releases
-        if: github.ref == 'refs/heads/main'
+      - name: Publish APK
+        if: github.ref == 'refs/heads/main' || github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
         run: |
-          if ! gh release view android-v0.2.0 >/dev/null 2>&1; then
-            cp android/build/outputs/apk/debug/android-debug.apk BetterShift-Offline-v0.2.0-debug.apk
-            gh release create android-v0.2.0 BetterShift-Offline-v0.2.0-debug.apk \
-              --target "$GITHUB_SHA" \
-              --title "BetterShift Android v0.2.0 (Preview)" \
-              --notes "Offline-first Android preview. APK is debug-signed for testing; not intended for production distribution. See android/README.md for limitations." \
-              --prerelease
+          cp android/build/outputs/apk/debug/android-debug.apk BetterShift-Android.apk
+          if [ -n "$RELEASE_TAG" ]; then
+            gh release upload "$RELEASE_TAG" BetterShift-Android.apk --clobber
+          else
+            TAG="android-0.3.0-$GITHUB_RUN_NUMBER"
+            gh release create "$TAG" BetterShift-Android.apk --target "$GITHUB_SHA" --title "BetterShift Android build $GITHUB_RUN_NUMBER" --notes "Debug-signed preview; online original web UI and offline native calendar." --prerelease
           fi
