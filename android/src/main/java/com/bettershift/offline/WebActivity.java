@@ -53,6 +53,7 @@ public final class WebActivity extends Activity {
  }else{
    Toast.makeText(this,"Update Android System WebView for offline editing support",Toast.LENGTH_LONG).show();
  }
+ web.setWebChromeClient(new WebChromeClient());
  web.setWebViewClient(new WebViewClient(){
  @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
    return cache.intercept(request);
@@ -99,6 +100,7 @@ public final class WebActivity extends Activity {
      }catch(Exception ignored){ /* Offline or private releases: do not interrupt web use. */ }
    });
  }
+ @Override protected void onResume(){super.onResume();if(web!=null)web.evaluateJavascript("window.__betterShiftSyncNow && window.__betterShiftSyncNow()",null);}
  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else finish();}
  @Override protected void onDestroy(){CookieManager.getInstance().flush();if(web!=null)web.destroy();updateWork.shutdown();super.onDestroy();}
 }
