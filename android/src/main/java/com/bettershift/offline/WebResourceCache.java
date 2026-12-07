@@ -136,6 +136,7 @@ final class WebResourceCache {
             int status = connection.getResponseCode();
             // An actual HTTP error or redirect must be handled normally by the server/browser.
             // It must never be replaced with a stale authenticated dashboard.
+            if (status == 502 || status == 503 || status == 504) return read(file);
             if (status != 200) return null;
             String type = connection.getContentType();
             if (type == null || (dashboard && !type.toLowerCase(Locale.ROOT).startsWith("text/html"))) return null;
