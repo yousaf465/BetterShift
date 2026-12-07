@@ -10,8 +10,29 @@ android {
         applicationId 'com.bettershift.offline'
         minSdk 26
         targetSdk 35
-        versionCode (System.getenv('ANDROID_VERSION_CODE') ?: '4').toInteger()
-        versionName (System.getenv('ANDROID_VERSION_NAME') ?: '0.3.0')
+        versionCode (System.getenv('ANDROID_VERSION_CODE') ?: '5').toInteger()
+        versionName (System.getenv('ANDROID_VERSION_NAME') ?: '0.4.0')
+    }
+
+    signingConfigs {
+        release {
+            // Never commit the keystore. CI supplies a temporary file from GitHub Actions secrets.
+            def keyPath = System.getenv('ANDROID_KEYSTORE_PATH')
+            if (keyPath) {
+                storeFile file(keyPath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            def keyPath = System.getenv('ANDROID_KEYSTORE_PATH')
+            if (keyPath) signingConfig signingConfigs.release
+        }
     }
 
     compileOptions {
