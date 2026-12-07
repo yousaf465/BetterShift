@@ -627,7 +627,9 @@ public final class MainActivity extends Activity {
             catch (RuntimeException ignored) { networkCallback = null; }
         }
         if (!base().isEmpty()) syncNow();
-        checkForUpdates(false);
+        // Web mode displays its own update dialog; avoid a duplicate dialog
+        // attached to this Activity while the original web UI is in front.
+        if (base().isEmpty() || !prefs.getBoolean("webDefault", true)) checkForUpdates(false);
     }
 
     @Override protected void onStop() {
