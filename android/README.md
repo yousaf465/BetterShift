@@ -1,45 +1,39 @@
-# BetterShift Android (offline-first preview)
+# BetterShift Android — offline WebView (0.5.0 preview)
 
-This folder is a **native Android app** for the self-hosted BetterShift server in the repository root. It is a separate user interface; it does not replace or bundle the Next.js server.
+The app opens the **actual BetterShift web dashboard** from your configured self-hosted server. It does not duplicate the React calendar, dialogs, themes, fonts or icons in a native UI. Android launcher artwork is copied from the repository's original BetterShift PNG during the build.
 
-## Build and install
+## Installation and first offline session
 
-1. For production use, download `BetterShift-Android-signed.apk` from **GitHub Releases**, after [signing is configured](SIGNING.md). For testing, download the `BetterShift-Android-debug` Actions artifact from a successful run.
-2. Unzip the artifact and install `android-debug.apk` on Android 8.0+ (Android may ask you to permit installation from that source).
-3. In the app tap **Server** and enter the address of your running BetterShift instance, such as `https://shifts.example.com` or `http://192.168.1.10:3000` while on your trusted LAN.
-4. Tap **Sign in**, use the BetterShift sign-in page, and tap **Done**. Email/password is recommended; embedded browser OAuth sign-in is blocked by some identity providers.
-5. Tap **Sync** while online to download accessible calendars, shifts, and presets. The original web app remains unchanged and can be used simultaneously.
+1. For stable installation, configure the permanent signing key following [SIGNING.md](SIGNING.md) and download the signed release APK. Debug APKs are available as GitHub Actions artifacts for testing.
+2. On Android 8.0+, install the APK and use an up-to-date Android System WebView. Android may request permission to install an APK from your chosen source.
+3. Enter your server address (HTTPS recommended; trusted LAN HTTP also works). Sign in using the original web login.
+4. While connected, open each calendar you intend to use offline. Visit the shift dialogs and other views you need so their data and lazily loaded resources are available in the cache.
+5. Disconnect the network. The same dashboard stays open. Supported changes appear immediately in the original web UI and are durably saved on the device. A small themed status chip displays pending or conflicting changes.
+6. Reconnect to the **same server and account**. While the WebView is open or resumed, the queue automatically synchronizes, and normal dashboard polling refreshes the latest server data.
 
-The workflow produces a debug-signed APK for testing and, when the four GitHub repository signing secrets are configured, a stable release-signed APK that can be upgraded in place in subsequent releases. See [SIGNING.md](SIGNING.md).
+There is no new server endpoint or Docker image requirement for this transport: it uses the existing scheduler and Better Auth session endpoints. An older instance must already expose the API capabilities that a specific action needs. Exact online UI always follows the version installed on that server.
 
-## Offline behavior
+## Offline scope and safeguards
 
-- SQLite on the device caches accessible calendars, shifts and presets so schedules remain readable without a connection.
-- Create and edit shifts offline. Long-press a shift to queue deletion.
-- Sync automatically when the app regains connectivity while open, and through a network-constrained Android job (roughly every 15 minutes when the OS permits). Tap **Sync** for immediate upload and refresh.
-- Pending edits remain local until the API returns success; no write is discarded on connection failure. A shift changed elsewhere since it was downloaded becomes a **conflict** with options to discard the local edit or retry against the current server version.
-- The app uses Better Auth session cookies from the embedded sign-in screen. The server still enforces the original calendar permission rules. The app binds its cache to the original account and server; switching accounts requires a local-cache reset after pending edits are resolved.
-- Shift self-signup and self-withdrawal are supported offline through a durable outbox. Tap a shift in the native calendar to queue the action; the server checks signup capacity and permissions on reconnect. Offline signup of other staff is not yet available.
-- In-app update notifications check official signed GitHub Releases; manual check is available in settings.
-- The original web interface, including its signup UI, runs in the online Web mode. The native offline UI is separate and is not a pixel-perfect web copy.
-- Externally synced shifts are read-only, following BetterShift server rules. The app supports preset-stamping permissions on calendars that do not grant arbitrary shift creation.
+- The native resource cache stores the root dashboard HTML and same-origin Next.js static assets, including official styles and icons. It does not cache redirects, login pages, admin pages, or arbitrary private API responses.
+- The injected WebView transport stores supported authenticated read responses and an account-specific IndexedDB outbox. Offline shift creation, editing, deletion, preset stamping, signup and withdrawal use the same original web controls. Coworker signup requests require the appropriate cached permission and server permission on replay.
+- The transport keeps the full original request body, including custom-field and segment values where the server supports them. Server validation remains authoritative.
+- New local shifts receive temporary IDs and dependent queued changes are mapped to server IDs after creation. Replayed edits and deletes compare the server's updatedAt to the cached version, and signups check current membership before sending.
+- A lost response from a queued non-idempotent mutation is marked for review, not automatically retried. The server API still lacks atomic compare-and-swap/idempotency, so this preview must not be treated as a fully transactional roster database.
+- A valid online session is required for initial offline caching. Authentication-disabled and guest-only servers can still be used online but are not supported for offline writes. Account changes never replay another account's queued operations.
+- Unsupported writes (calendar administration, note/preset management, account settings, etc.) are online only. Offline stats and other cached read-only data may be stale. Routes, lazy-loaded components and data not previously cached may fail to open offline.
+- Automatic replay is supported when the app is running/resumed. New WebView outbox replay is not guaranteed with the app fully closed or force-stopped. The previous Android native background job is retained only to drain pre-existing native pending changes. Its native calendar is available solely for legacy migration if necessary.
+- The application shell can be recovered after an offline restart when cached resources are available. End-to-end Android device rendering and actual-server synchronization must still be tested.
+- The cache and outbox reside in app-private device storage; they are not additionally encrypted at rest. Never clear app data or uninstall with pending changes. A first transition from the old debug certificate to a permanent release certificate may require uninstalling after syncing.
 
-## Limits of this first Android version
+## Updates and builds
 
-- Offline editing covers the basic shift fields (date, title, start/end, all-day, notes, color, preset). The richer web UI for share management, administration, statistics, assigning other users to shifts, custom fields, multiple time segments, notes, and external sync settings is not reproduced.
-- The server must be reachable for first-time login and the initial download; offline edits are then possible.
-- Background jobs are scheduled by Android and are not guaranteed to run immediately after connectivity returns when the app is closed.
-- Conflict checking uses the server's `updatedAt` field; the existing API does not yet provide an atomic server-side compare-and-swap or idempotency key. A disconnection exactly after a successful POST but before its reply may cause a duplicated shift when retried. For multi-user critical rosters, implement transactional, idempotent server-side sync before depending on this preview as the source of truth.
-- Device data is stored in app-private **unencrypted** SQLite. Android automatic backup is disabled. Use device lock and trusted devices.
-- Plain HTTP is accepted only for private-network hostnames/IP addresses; use HTTPS for remote access because sign-in cookies and shift data are otherwise exposed on the LAN.
-- Clear the local cache through **Server → Clear local cache** only when zero edits are pending.
-
-## Developer build
-
-Install JDK 17, Android SDK Platform 35 and Gradle 8.10.2, then from the repo root run:
+In-app update prompts continue to check official signed GitHub Release assets. For a production-signed update, supply the same four signing secrets documented in [SIGNING.md](SIGNING.md). Do not change the permanent signing certificate between releases.
 
 ```bash
+node --check android/src/main/assets/bettershift-offline.js
+node --test android/tests/offline-webview.test.cjs
 gradle :android:assembleDebug
 ```
 
-The APK will be at `android/build/outputs/apk/debug/android-debug.apk`. Android source is under `android/src/main/java/com/bettershift/offline`; the server-side account identity endpoint is `GET /api/auth/mobile-session`.
+CI checks the JavaScript transport and simulates offline reload, shift creation/editing, signup, withdrawal, account isolation, and stale-edit conflicts. It also builds an Android APK and exercises release signing with a disposable CI key on pull requests. Real device and Docker-server testing are separate from these mocked tests.

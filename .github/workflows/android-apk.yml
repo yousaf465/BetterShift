@@ -2,17 +2,21 @@ name: Android offline APK
 
 on:
   push:
-    branches: [main, feat/android-stable-signing-updates-signups]
+    branches: [main, feat/android-offline-webview]
     paths:
       - 'android/**'
       - 'settings.gradle'
       - 'build.gradle'
+      - 'gradle.properties'
+      - 'public/android/android-launchericon-192-192.png'
       - '.github/workflows/android-apk.yml'
   pull_request:
     paths:
       - 'android/**'
       - 'settings.gradle'
       - 'build.gradle'
+      - 'gradle.properties'
+      - 'public/android/android-launchericon-192-192.png'
       - '.github/workflows/android-apk.yml'
   release:
     types: [published]
@@ -43,10 +47,14 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
           test -n "$SDKMANAGER"
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - name: Test offline WebView transport
+        run: |
+          node --check android/src/main/assets/bettershift-offline.js
+          node --test android/tests/offline-webview.test.cjs
       - name: Build and validate debug APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.4.0' }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.5.0' }}
         run: gradle --no-daemon :android:assembleDebug
       - name: Upload debug build artifact
         uses: actions/upload-artifact@v4
@@ -60,7 +68,7 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: '0.4.0-ci'
+          ANDROID_VERSION_NAME: '0.5.0-ci'
         run: |
           # This key is generated only for a disposable build verification.
           # It is NEVER uploaded, published, or used for installable releases.
@@ -105,7 +113,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.4.0' }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.5.0' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -138,12 +146,12 @@ jobs:
             gh release upload "$RELEASE_TAG" \
               BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt --clobber
           else
-            TAG="android-v0.4.0-$GITHUB_RUN_NUMBER"
+            TAG="android-v0.5.0-$GITHUB_RUN_NUMBER"
             gh release create "$TAG" \
               BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt \
               --target "$GITHUB_SHA" \
-              --title "BetterShift Android 0.4.0 (build $GITHUB_RUN_NUMBER)" \
-              --notes "Stable-key signed APK. Original BetterShift web UI online, offline shift and signup queue. See android/README.md." \
+              --title "BetterShift Android 0.5.0 (build $GITHUB_RUN_NUMBER)" \
+              --notes "Stable-key signed APK. Original BetterShift WebView online and offline, with account-bound scheduler outbox. See android/README.md." \
               --prerelease
           fi
       - name: Delete temporary signing key
