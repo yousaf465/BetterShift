@@ -1,5 +1,11 @@
 package com.bettershift.offline;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
@@ -9,6 +15,8 @@ import android.view.*;
 public final class WebActivity extends Activity {
  private WebView web;
  private String base;
+ private final ExecutorService updateWork=Executors.newSingleThreadExecutor();
+ private final Handler ui=new Handler(Looper.getMainLooper());
  private void offline(){finish();}
  @Override public void onCreate(Bundle b){
  super.onCreate(b);
@@ -31,7 +39,32 @@ public final class WebActivity extends Activity {
  @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){Toast.makeText(WebActivity.this,"Server unavailable; opening offline calendar",Toast.LENGTH_LONG).show();offline();}}
  });
  root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);web.loadUrl(base+"/");
+ checkSignedUpdates();
+ }
+ private void checkSignedUpdates(){
+   SharedPreferences prefs=getSharedPreferences("bettershift-mobile",MODE_PRIVATE);
+   long now=System.currentTimeMillis();
+   if(now-prefs.getLong("lastUpdateCheck",0)<12L*60*60*1000) return;
+   updateWork.execute(()->{
+     try{
+       UpdateChecker.Update newer=UpdateChecker.check(this);
+       prefs.edit().putLong("lastUpdateCheck",System.currentTimeMillis()).apply();
+       if(newer==null||prefs.getInt("dismissedUpdateCode",0)==newer.versionCode)return;
+       ui.post(()->{
+         if(isFinishing()||isDestroyed())return;
+         new AlertDialog.Builder(this)
+           .setTitle("BetterShift Android update available")
+           .setMessage(newer.releaseName+"\\nA newer release-signed APK is available on GitHub. Android will verify the signing certificate before upgrading.")
+           .setPositiveButton("Download",(d,w)->{
+             try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(newer.downloadUrl)));}
+             catch(Exception e){Toast.makeText(this,"Could not open the APK link",Toast.LENGTH_LONG).show();}
+           })
+           .setNegativeButton("Later",(d,w)->prefs.edit().putInt("dismissedUpdateCode",newer.versionCode).apply())
+           .show();
+       });
+     }catch(Exception ignored){ /* Offline or private releases: do not interrupt web use. */ }
+   });
  }
  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else finish();}
- @Override protected void onDestroy(){CookieManager.getInstance().flush();if(web!=null)web.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){CookieManager.getInstance().flush();if(web!=null)web.destroy();updateWork.shutdown();super.onDestroy();}
 }

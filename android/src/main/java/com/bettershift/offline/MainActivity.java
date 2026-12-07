@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -114,8 +115,8 @@ public final class MainActivity extends Activity {
         header.addView(calendarSpinner,new LinearLayout.LayoutParams(0,dp(48),1));
         control("Web",header,()->{if(base().isEmpty())configureServer();else openWeb();});
         control("↻",header,()->syncNow());
-        control("⚙",header,()->new AlertDialog.Builder(this).setTitle("BetterShift settings").setItems(new String[]{"Server","Sign in","Sync now","Toggle dark mode"},(d,i)->{
-            if(i==0)configureServer(); if(i==1)launchLogin(); if(i==2)syncNow(); if(i==3){prefs.edit().putBoolean("dark",!dark).apply();recreate();}
+        control("⚙",header,()->new AlertDialog.Builder(this).setTitle("BetterShift settings").setItems(new String[]{"Server","Sign in","Sync now","Check for APK updates","Toggle dark mode"},(d,i)->{
+            if(i==0)configureServer(); if(i==1)launchLogin(); if(i==2)syncNow(); if(i==3)checkForUpdates(true); if(i==4){prefs.edit().putBoolean("dark",!dark).apply();recreate();}
         }).show());
         status=label("",11); status.setPadding(dp(4),dp(4),dp(4),dp(6)); root.addView(status);
         LinearLayout nav=horizontal(root); period=label("",19); period.setTypeface(null,1); nav.addView(period,new LinearLayout.LayoutParams(0,-2,1));
@@ -145,15 +146,85 @@ public final class MainActivity extends Activity {
         }
         refreshShifts();
         List<JSONObject> items=dayShifts(day);List<String> labels=new ArrayList<>();
-        for(JSONObject s:items)labels.add(s.optString("title")+" · "+s.optString("startTime")+"–"+s.optString("endTime"));
+        for(JSONObject s:items)labels.add(s.optString("title")+" · "+s.optString("startTime")+"–"+s.optString("endTime")+
+            (s.optJSONArray("signups")==null?"":" · "+s.optJSONArray("signups").length()+" signed up")+
+            (s.optBoolean("_signupPending")?" · pending":""));
         AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM yyyy")));
         if(items.isEmpty())dialog.setMessage("No shifts");else dialog.setItems(labels.toArray(new String[0]),(d,i)->shiftActions(items.get(i)));
         if(allowed(activeCalendar(),"createShift"))dialog.setPositiveButton("+ Shift",(d,i)->editShift(null));
         dialog.setNegativeButton("Close",null).show();
     }
-    private void shiftActions(JSONObject s){
-        if(s.optString("_offlineStatus").startsWith("conflict:")){resolveConflict(s);return;}
-        new AlertDialog.Builder(this).setTitle(s.optString("title")).setItems(new String[]{"Edit shift","Delete shift"},(d,i)->{if(i==0)editShift(s);else confirmDelete(s);}).show();
+    private String signedInUserId() {
+        String identity = prefs.getString("accountKey", "");
+        int split = identity.lastIndexOf('|');
+        return split >= 0 && split + 1 < identity.length() ? identity.substring(split + 1) : "";
+    }
+
+    private boolean canSignUpSelf() {
+        JSONObject cal = activeCalendar();
+        if (cal == null || !cal.optBoolean("signupsEnabled")) return false;
+        if (cal.has("canSignUpSelf")) return cal.optBoolean("canSignUpSelf", false);
+        return allowed(cal, "signUpSelf"); // Older BetterShift servers expose capabilities but not this derived flag.
+    }
+
+    private boolean signedUp(JSONObject shift, String id) {
+        JSONArray members = shift.optJSONArray("signups");
+        if (members == null) return false;
+        for (int i = 0; i < members.length(); i++) {
+            JSONObject member = members.optJSONObject(i);
+            if (member != null && id.equals(member.optString("id"))) return true;
+        }
+        return false;
+    }
+
+    private void queueMySignup(JSONObject shift, boolean desired) {
+        if (!canSignUpSelf()) { toast("This calendar does not allow self signups"); return; }
+        String userId = signedInUserId();
+        if (userId.isEmpty() || "single-user".equals(userId)) {
+            toast("Sign in and synchronize once before using offline signups");
+            return;
+        }
+        try {
+            store.queueSignup(shift.optString("id"), userId, desired);
+            refreshShifts();
+            message(desired ? "Signup saved offline; will sync when connected" : "Withdrawal saved offline; will sync when connected");
+            syncNow();
+        } catch (Exception e) { toast(e.getMessage()); }
+    }
+
+    private void shiftActions(JSONObject s) {
+        if (s.optString("_offlineStatus").startsWith("conflict:")) { resolveConflict(s); return; }
+        String userId = signedInUserId();
+        boolean signupAllowed = canSignUpSelf() && !userId.isEmpty() && !"single-user".equals(userId);
+        boolean hasSignup = signupAllowed && signedUp(s, userId);
+        boolean signupConflict = s.optString("_signupStatus").startsWith("conflict:");
+        List<String> actions = new ArrayList<>();
+        if (signupAllowed) actions.add(hasSignup ? "Withdraw my signup" : "Sign up for shift");
+        if (signupConflict) {
+            actions.add("Retry conflicting signup");
+            actions.add("Discard pending signup");
+        }
+        actions.add("Edit shift");
+        actions.add("Delete shift");
+        String heading = s.optString("title");
+        JSONArray members = s.optJSONArray("signups");
+        if (members != null) heading += " · " + members.length() + " signed up";
+        new AlertDialog.Builder(this).setTitle(heading)
+            .setItems(actions.toArray(new String[0]), (dialog, index) -> {
+                String choice = actions.get(index);
+                if (choice.equals("Sign up for shift")) queueMySignup(s, true);
+                else if (choice.equals("Withdraw my signup")) queueMySignup(s, false);
+                else if (choice.equals("Retry conflicting signup")) {
+                    store.retrySignup(s.optString("id"), userId);
+                    refreshShifts();
+                    syncNow();
+                } else if (choice.equals("Discard pending signup")) {
+                    store.signupSynced(s.optString("id"), userId);
+                    refreshShifts();
+                    syncNow();
+                } else if (choice.equals("Edit shift")) editShift(s);
+                else if (choice.equals("Delete shift")) confirmDelete(s);
+            }).setNegativeButton("Cancel", null).show();
     }
     private void renderCalendar(){
         grid.removeAllViews();presetsBar.removeAllViews();
@@ -164,7 +235,7 @@ public final class MainActivity extends Activity {
         summary.setText(allowed(activeCalendar(),"viewStats")?count+" shifts   ·   "+String.format(Locale.ROOT,"%.1f",minutes/60.0)+" h   ·   "+(first.lengthOfMonth()-days.size())+" free days":"All shifts in "+anchor.getMonth().toString().toLowerCase(Locale.ROOT));
         if(mode.equals("List")){
             for(JSONObject s:shownShifts){String k=dayKey(s);if(k.compareTo(first.toString())<0||k.compareTo(last.toString())>=0)continue;
-                TextView t=label(k+"   "+s.optString("title")+"\n"+s.optString("startTime")+" – "+s.optString("endTime"),14);t.setPadding(dp(12),dp(12),dp(12),dp(12));t.setBackground(shape(panel,line,8));grid.addView(t);t.setOnClickListener(v->shiftActions(s));}
+                TextView t=label(k+"   "+s.optString("title")+"\n"+s.optString("startTime")+" – "+s.optString("endTime")+(s.optJSONArray("signups")==null?"":" · "+s.optJSONArray("signups").length()+" signed up")+(s.optBoolean("_signupPending")?" ◷":""),14);t.setPadding(dp(12),dp(12),dp(12),dp(12));t.setBackground(shape(panel,line,8));grid.addView(t);t.setOnClickListener(v->shiftActions(s));}
         }else{
             LinearLayout weekdays=horizontal(grid);for(String w:new String[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}){TextView t=label(w,11);t.setGravity(17);weekdays.addView(t,new LinearLayout.LayoutParams(0,dp(28),1));}
             LocalDate start=mode.equals("Week")?anchor:first;start=start.minusDays(start.getDayOfWeek().getValue()-1);
@@ -174,7 +245,7 @@ public final class MainActivity extends Activity {
                 cell.setBackground(shape(day.equals(selectedDay)?panel:paper,day.equals(selectedDay)?brand:line,5));
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(mode.equals("Week")?250:92),1);lp.setMargins(1,1,1,1);row.addView(cell,lp);
                 TextView num=label(""+day.getDayOfMonth(),13);if(day.equals(LocalDate.now()))num.setTextColor(brand);else if(!day.getMonth().equals(anchor.getMonth()))num.setAlpha(.45f);cell.addView(num);
-                List<JSONObject> entries=dayShifts(day);for(int i=0;i<Math.min(3,entries.size());i++){JSONObject s=entries.get(i);TextView chip=label((s.optString("_offlineOperation").isEmpty()?"":"◷ ")+s.optString("title"),10);chip.setSingleLine(true);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);chip.setTextColor(ink);chip.setBackground(shape(panel,shiftColor(s),4));cell.addView(chip,new LinearLayout.LayoutParams(-1,dp(18)));}
+                List<JSONObject> entries=dayShifts(day);for(int i=0;i<Math.min(3,entries.size());i++){JSONObject s=entries.get(i);TextView chip=label((s.optString("_offlineOperation").isEmpty()?"":"◷ ")+s.optString("title")+(s.optJSONArray("signups")==null?"":" · "+s.optJSONArray("signups").length())+(s.optBoolean("_signupPending")?" ◷":""),10);chip.setSingleLine(true);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);chip.setTextColor(ink);chip.setBackground(shape(panel,shiftColor(s),4));cell.addView(chip,new LinearLayout.LayoutParams(-1,dp(18)));}
                 if(entries.size()>3)cell.addView(label("+"+(entries.size()-3),10));cell.setOnClickListener(v->openDay(day));
             }}
         }
@@ -509,6 +580,43 @@ public final class MainActivity extends Activity {
 
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
 
+    private void checkForUpdates(boolean manual) {
+        long now = System.currentTimeMillis();
+        long lastCheck = prefs.getLong("lastUpdateCheck", 0);
+        if (!manual && now - lastCheck < 12L * 60 * 60 * 1000) return;
+        work.execute(() -> {
+            try {
+                UpdateChecker.Update update = UpdateChecker.check(this);
+                prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply();
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (update == null) {
+                        if (manual) toast("BetterShift Android is up to date");
+                        return;
+                    }
+                    if (!manual && prefs.getInt("dismissedUpdateCode", 0) == update.versionCode) return;
+                    new AlertDialog.Builder(this)
+                        .setTitle("Android update available")
+                        .setMessage(update.releaseName + "\\n\\nA newer signed BetterShift APK is available on GitHub. " +
+                            "Android will verify its signing certificate before installing. " +
+                            "Older debug-signed installations may require uninstalling first; synchronize your offline edits before doing so.")
+                        .setPositiveButton("Download update", (dialog, which) -> {
+                            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl));
+                            try { startActivity(view); }
+                            catch (Exception e) { toast("No browser available to open the update"); }
+                        })
+                        .setNegativeButton("Later", (dialog, which) ->
+                            prefs.edit().putInt("dismissedUpdateCode", update.versionCode).apply())
+                        .show();
+                });
+            } catch (Exception e) {
+                if (manual) ui.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) toast("Update check failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
     @Override protected void onStart() {
         super.onStart();
         connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -520,6 +628,9 @@ public final class MainActivity extends Activity {
             catch (RuntimeException ignored) { networkCallback = null; }
         }
         if (!base().isEmpty()) syncNow();
+        // Web mode displays its own update dialog; avoid a duplicate dialog
+        // attached to this Activity while the original web UI is in front.
+        if (base().isEmpty() || !prefs.getBoolean("webDefault", true)) checkForUpdates(false);
     }
 
     @Override protected void onStop() {

@@ -169,6 +169,47 @@ public final class SyncClient {
             }
         }
 
+        // Signups are independent of shift editing: replay the user's desired final
+        // membership state. Read-before-write makes retries safe if the previous
+        // response was lost and prevents duplicate POSTs (HTTP 409).
+        int signupApplied = 0;
+        int signupConflicts = 0;
+        for (OfflineStore.PendingSignup pending : store.pendingSignups()) {
+            if (!pending.status.isEmpty()) { signupConflicts++; continue; }
+            try {
+                String path = "/api/shifts/" + escape(pending.shiftId) + "/signups";
+                JSONArray members = requestArray(path);
+                boolean alreadyMember = false;
+                for (int i = 0; i < members.length(); i++) {
+                    JSONObject member = members.optJSONObject(i);
+                    if (member != null && pending.userId.equals(member.optString("id"))) {
+                        alreadyMember = true;
+                        break;
+                    }
+                }
+                if (alreadyMember != pending.desired) {
+                    if (pending.desired) {
+                        // Only the current user may queue self-signups on this client.
+                        if (!pending.userId.equals(session.optString("accountId"))) {
+                            store.signupConflict(pending.shiftId, pending.userId, "Account changed");
+                            signupConflicts++;
+                            continue;
+                        }
+                        request("POST", path, new JSONObject());
+                    } else {
+                        request("DELETE", path + "/" + escape(pending.userId), null);
+                    }
+                }
+                store.signupSynced(pending.shiftId, pending.userId);
+                signupApplied++;
+            } catch (ApiError e) {
+                if (e.status == 400 || e.status == 401 || e.status == 403 || e.status == 404 || e.status == 409) {
+                    store.signupConflict(pending.shiftId, pending.userId, e.getMessage());
+                    signupConflicts++;
+                } else throw e;
+            }
+        }
+
         int downloads = 0;
         for (int i = 0; i < calendars.length(); i++) {
             JSONObject calendar = calendars.getJSONObject(i);
@@ -180,7 +221,7 @@ public final class SyncClient {
             store.saveCalendarData(id, shifts, presets);
             downloads += shifts.length();
         }
-        return "Synced " + uploaded + " changes; downloaded " + downloads + " shifts. " + conflicts + " conflicts. " + store.pendingCount() + " still queued.";
+        return "Synced " + uploaded + " shifts and " + signupApplied + " signup changes; downloaded " + downloads + " shifts. " + (conflicts + signupConflicts) + " conflicts. " + store.pendingCount() + " queued.";
     }
 
     private static boolean contains(JSONArray arr, String needle) {
