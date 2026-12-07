@@ -17,6 +17,7 @@ import java.util.List;
 
 /** Authenticated synchronization against the existing BetterShift API. */
 public final class SyncClient {
+    private static final Object SYNC_LOCK = new Object();
     private final String base;
     private final OfflineStore store;
     private final SharedPreferences preferences;
@@ -101,6 +102,10 @@ public final class SyncClient {
     }
 
     public String sync() throws Exception {
+        synchronized (SYNC_LOCK) { return syncLocked(); }
+    }
+
+    private String syncLocked() throws Exception {
         JSONObject session = requestObject("GET", "/api/auth/mobile-session", null);
         if (!session.optBoolean("authenticated", false)) throw new Exception("Please sign in to BetterShift before syncing");
         String identity = base + "|" + session.optString("accountId", "");
