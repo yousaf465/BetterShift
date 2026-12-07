@@ -10,6 +10,12 @@ import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.*;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import android.widget.*;
 import android.view.*;
 public final class WebActivity extends Activity {
@@ -17,28 +23,56 @@ public final class WebActivity extends Activity {
  private String base;
  private final ExecutorService updateWork=Executors.newSingleThreadExecutor();
  private final Handler ui=new Handler(Looper.getMainLooper());
- private void offline(){finish();}
+ private WebResourceCache cache;
+ private android.widget.FrameLayout root;
+ private void showConnectionError(){
+   if(isFinishing()||isDestroyed())return;
+   new AlertDialog.Builder(this).setTitle("BetterShift unavailable")
+     .setMessage("Open the dashboard online at least once to save its interface and calendars for offline use. If already cached, retry after checking the server address.")
+     .setPositiveButton("Retry",(d,w)->web.loadUrl(base+"/"))
+     .setNegativeButton("Server settings",(d,w)->finish()).show();
+ }
  @Override public void onCreate(Bundle b){
  super.onCreate(b);
  base=getSharedPreferences("bettershift-mobile",MODE_PRIVATE).getString("base","");
  if(base.isEmpty()){finish();return;}
- LinearLayout root=new LinearLayout(this);root.setOrientation(1);
- LinearLayout bar=new LinearLayout(this);
- Button back=new Button(this);back.setText("Offline calendar");back.setAllCaps(false);back.setOnClickListener(v->offline());bar.addView(back,new LinearLayout.LayoutParams(0,-2,1));
- Button reload=new Button(this);reload.setText("Reload");reload.setAllCaps(false);reload.setOnClickListener(v->web.reload());bar.addView(reload);
- root.addView(bar);
- web=new WebView(this);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+ cache=new WebResourceCache(this,base);
+ root=new android.widget.FrameLayout(this);
+ web=new WebView(this);
+ WebSettings s=web.getSettings();
+ s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);
+ s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
  CookieManager.getInstance().setAcceptCookie(true);
+ // Install the offline transport before the site's React bundle and auth client execute.
+ if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+   try(InputStream in=getAssets().open("bettershift-offline.js")){
+     ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
+     while((n=in.read(buf))!=-1)out.write(buf,0,n);
+     WebViewCompat.addDocumentStartJavaScript(web,out.toString("UTF-8"),Collections.singleton(base));
+   }catch(Exception e){Toast.makeText(this,"Offline transport could not initialize",Toast.LENGTH_LONG).show();}
+ }else{
+   Toast.makeText(this,"Update Android System WebView for offline editing support",Toast.LENGTH_LONG).show();
+ }
  web.setWebViewClient(new WebViewClient(){
+ @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){
+   return cache.intercept(request);
+ }
  @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
- Uri u=r.getUrl(), origin=Uri.parse(base);
- if(java.util.Objects.equals(u.getScheme(),origin.getScheme())&&java.util.Objects.equals(u.getHost(),origin.getHost())&&u.getPort()==origin.getPort())return false;
+ Uri u=r.getUrl();
+ if(cache.sameOrigin(u))return false;
  if("https".equals(u.getScheme()))try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception ignored){}
  return true;
  }
- @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame()){Toast.makeText(WebActivity.this,"Server unavailable; opening offline calendar",Toast.LENGTH_LONG).show();offline();}}
+ @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
+   if(r.isForMainFrame())showConnectionError();
+ }
+ @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
+   if(r.isForMainFrame() && e.getStatusCode()>=500)showConnectionError();
+ }
  });
- root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);web.loadUrl(base+"/");
+ root.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(root);
+ // Keep the original web UI full screen, including when the connection is lost.
+ web.loadUrl(base+"/");
  checkSignedUpdates();
  }
  private void checkSignedUpdates(){
