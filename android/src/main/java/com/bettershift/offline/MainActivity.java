@@ -74,68 +74,112 @@ public final class MainActivity extends Activity {
         return b;
     }
 
+    private LinearLayout grid, presetsBar;
+    private TextView period, summary;
+    private LocalDate selectedDay = LocalDate.now();
+    private LocalDate anchor = LocalDate.now();
+    private String mode = "Month";
+    private String armed = "";
+    private int ink, paper, line, panel;
+    private int brand = 0xff2563eb;
+    private TextView label(String value, int size) {
+        TextView t = new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(ink); return t;
+    }
+    private android.graphics.drawable.GradientDrawable shape(int fill, int stroke, int radius) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(fill); d.setCornerRadius(dp(radius)); if(stroke != 0) d.setStroke(dp(1),stroke); return d;
+    }
+    private Button control(String value, LinearLayout parent, Runnable action) {
+        Button t = new Button(this); t.setText(value); t.setAllCaps(false); t.setTextSize(13);
+        t.setTextColor(ink); t.setMinWidth(0); t.setMinimumWidth(0); t.setPadding(dp(8),0,dp(8),0);
+        t.setBackground(shape(paper,line,8));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2,dp(40)); p.setMargins(dp(2),dp(2),dp(2),dp(2));
+        parent.addView(t,p); t.setOnClickListener(v -> action.run()); return t;
+    }
+    private LinearLayout horizontal(LinearLayout parent) {
+        LinearLayout r = new LinearLayout(this); r.setGravity(android.view.Gravity.CENTER_VERTICAL); parent.addView(r,new LinearLayout.LayoutParams(-1,-2)); return r;
+    }
     private void buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(12), dp(12), dp(12), dp(8));
-        TextView heading = new TextView(this);
-        heading.setText("BetterShift  ·  Offline");
-        heading.setTextSize(22);
-        root.addView(heading);
-
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(toolbar);
-        Button server = new Button(this);
-        server.setText("Server");
-        toolbar.addView(server, new LinearLayout.LayoutParams(0, dp(52), 1));
-        server.setOnClickListener(v -> configureServer());
-        Button login = new Button(this);
-        login.setText("Sign in");
-        toolbar.addView(login, new LinearLayout.LayoutParams(0, dp(52), 1));
-        login.setOnClickListener(v -> launchLogin());
-        Button sync = new Button(this);
-        sync.setText("Sync");
-        toolbar.addView(sync, new LinearLayout.LayoutParams(0, dp(52), 1));
-        sync.setOnClickListener(v -> syncNow());
-
-        status = new TextView(this);
-        status.setPadding(dp(4), dp(8), dp(4), dp(12));
-        status.setTextSize(13);
-        root.addView(status);
-
-        LinearLayout calendarRow = new LinearLayout(this);
-        calendarRow.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(calendarRow);
-        calendarSpinner = new Spinner(this);
-        calendarRow.addView(calendarSpinner, new LinearLayout.LayoutParams(0, dp(54), 1));
-        addButton = new Button(this);
-        addButton.setText("+ Shift");
-        calendarRow.addView(addButton);
-        addButton.setOnClickListener(v -> editShift(null));
-        calendarSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (pos < shownCalendars.size()) {
-                    calendarId = shownCalendars.get(pos).optString("id");
-                    refreshShifts();
-                }
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
-        });
-
-        shiftList = new ListView(this);
-        root.addView(shiftList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        shiftList.setOnItemClickListener((parent, view, pos, id) -> {
-            if (pos >= shownShifts.size()) return;
-            JSONObject shift = shownShifts.get(pos);
-            if (shift.optString("_offlineStatus").startsWith("conflict:")) resolveConflict(shift);
-            else editShift(shift);
-        });
-        shiftList.setOnItemLongClickListener((parent, view, pos, id) -> {
-            if (pos < shownShifts.size()) confirmDelete(shownShifts.get(pos));
-            return true;
+        boolean dark = prefs.getBoolean("dark", (getResources().getConfiguration().uiMode & 48)==32);
+        ink=dark?0xfff2f4f7:0xff101828; paper=dark?0xff0c111b:0xffffffff;
+        line=dark?0xff29334a:0xffe4e7ec; panel=dark?0xff141b28:0xfffafbfc;
+        LinearLayout root = new LinearLayout(this); root.setOrientation(1); root.setBackgroundColor(paper);
+        root.setPadding(dp(8),dp(8),dp(8),dp(8));
+        LinearLayout header=horizontal(root);
+        TextView logo=label("▦",24); logo.setTextColor(-1); logo.setGravity(17); logo.setBackground(shape(brand,0,7));
+        header.addView(logo,new LinearLayout.LayoutParams(dp(34),dp(34)));
+        calendarSpinner=new Spinner(this); calendarSpinner.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ink));
+        header.addView(calendarSpinner,new LinearLayout.LayoutParams(0,dp(48),1));
+        control("↻",header,()->syncNow());
+        control("⚙",header,()->new AlertDialog.Builder(this).setTitle("BetterShift settings").setItems(new String[]{"Server","Sign in","Sync now","Toggle dark mode"},(d,i)->{
+            if(i==0)configureServer(); if(i==1)launchLogin(); if(i==2)syncNow(); if(i==3){prefs.edit().putBoolean("dark",!dark).apply();recreate();}
+        }).show());
+        status=label("",11); status.setPadding(dp(4),dp(4),dp(4),dp(6)); root.addView(status);
+        LinearLayout nav=horizontal(root); period=label("",19); period.setTypeface(null,1); nav.addView(period,new LinearLayout.LayoutParams(0,-2,1));
+        control("‹",nav,()->step(-1)); control("›",nav,()->step(1)); control("Today",nav,()->{anchor=selectedDay=LocalDate.now();refreshShifts();});
+        LinearLayout modes=horizontal(root);
+        for(String m:new String[]{"Month","Week","List"}) {Button t=control(m,modes,()->{mode=m;refreshShifts();}); t.setLayoutParams(new LinearLayout.LayoutParams(0,dp(38),1));}
+        ScrollView scroll=new ScrollView(this); grid=new LinearLayout(this);grid.setOrientation(1);scroll.addView(grid);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        android.widget.HorizontalScrollView hs=new android.widget.HorizontalScrollView(this);presetsBar=new LinearLayout(this);hs.addView(presetsBar);root.addView(hs);
+        LinearLayout footer=horizontal(root); footer.setBackgroundColor(panel);summary=label("",13);footer.addView(summary,new LinearLayout.LayoutParams(0,dp(48),1));summary.setGravity(19);
+        addButton=control("+",footer,()->editShift(null));addButton.setTextColor(-1);addButton.setBackground(shape(brand,0,10));
+        calendarSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(pos<shownCalendars.size()){String next=shownCalendars.get(pos).optString("id");if(!next.equals(calendarId))armed="";calendarId=next;refreshShifts();}}
+            public void onNothingSelected(AdapterView<?> p){}
         });
         setContentView(root);
+    }
+    private void step(int n){anchor=mode.equals("Week")?anchor.plusWeeks(n):anchor.plusMonths(n);selectedDay=anchor;refreshShifts();}
+    private String dayKey(JSONObject s){String d=s.optString("date");return d.length()>=10?d.substring(0,10):d;}
+    private int shiftColor(JSONObject s){try{return android.graphics.Color.parseColor(s.optString("color","#2563eb"));}catch(Exception e){return brand;}}
+    private List<JSONObject> dayShifts(LocalDate d){List<JSONObject> out=new ArrayList<>();for(JSONObject s:shownShifts)if(dayKey(s).equals(d.toString()))out.add(s);return out;}
+    private void openDay(LocalDate day){
+        selectedDay=day;
+        if(!armed.isEmpty()){
+            for(JSONObject p:store.presets(calendarId))if(armed.equals(p.optString("id"))){
+                try{JSONObject obj=new JSONObject();for(String k:new String[]{"title","startTime","endTime","color","notes","isAllDay"})if(p.has(k))obj.put(k,p.get(k));obj.put("calendarId",calendarId);obj.put("date",day.toString());obj.put("presetId",armed);store.create(obj);refreshShifts();syncNow();return;}catch(Exception e){toast(e.getMessage());}
+            }
+        }
+        refreshShifts();
+        List<JSONObject> items=dayShifts(day);List<String> labels=new ArrayList<>();
+        for(JSONObject s:items)labels.add(s.optString("title")+" · "+s.optString("startTime")+"–"+s.optString("endTime"));
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM yyyy")));
+        if(items.isEmpty())dialog.setMessage("No shifts");else dialog.setItems(labels.toArray(new String[0]),(d,i)->shiftActions(items.get(i)));
+        if(allowed(activeCalendar(),"createShift"))dialog.setPositiveButton("+ Shift",(d,i)->editShift(null));
+        dialog.setNegativeButton("Close",null).show();
+    }
+    private void shiftActions(JSONObject s){
+        if(s.optString("_offlineStatus").startsWith("conflict:")){resolveConflict(s);return;}
+        new AlertDialog.Builder(this).setTitle(s.optString("title")).setItems(new String[]{"Edit shift","Delete shift"},(d,i)->{if(i==0)editShift(s);else confirmDelete(s);}).show();
+    }
+    private void renderCalendar(){
+        grid.removeAllViews();presetsBar.removeAllViews();
+        period.setText(anchor.format(java.time.format.DateTimeFormatter.ofPattern("MMM yyyy")));
+        LocalDate first=anchor.withDayOfMonth(1),last=first.plusMonths(1);
+        int count=0;java.util.Set<String> days=new java.util.HashSet<>();long minutes=0;
+        for(JSONObject s:shownShifts){String key=dayKey(s);if(key.compareTo(first.toString())>=0&&key.compareTo(last.toString())<0){count++;days.add(key);try{if(!s.optBoolean("isAllDay")){long m=java.time.Duration.between(java.time.LocalTime.parse(s.optString("startTime")),java.time.LocalTime.parse(s.optString("endTime"))).toMinutes();minutes+=m<0?m+1440:m;}}catch(Exception ignored){}}}
+        summary.setText(allowed(activeCalendar(),"viewStats")?count+" shifts   ·   "+String.format(Locale.ROOT,"%.1f",minutes/60.0)+" h   ·   "+(first.lengthOfMonth()-days.size())+" free days":"All shifts in "+anchor.getMonth().toString().toLowerCase(Locale.ROOT));
+        if(mode.equals("List")){
+            for(JSONObject s:shownShifts){String k=dayKey(s);if(k.compareTo(first.toString())<0||k.compareTo(last.toString())>=0)continue;
+                TextView t=label(k+"   "+s.optString("title")+"\n"+s.optString("startTime")+" – "+s.optString("endTime"),14);t.setPadding(dp(12),dp(12),dp(12),dp(12));t.setBackground(shape(panel,line,8));grid.addView(t);t.setOnClickListener(v->shiftActions(s));}
+        }else{
+            LinearLayout weekdays=horizontal(grid);for(String w:new String[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}){TextView t=label(w,11);t.setGravity(17);weekdays.addView(t,new LinearLayout.LayoutParams(0,dp(28),1));}
+            LocalDate start=mode.equals("Week")?anchor:first;start=start.minusDays(start.getDayOfWeek().getValue()-1);
+            int rows=mode.equals("Week")?1:(first.getDayOfWeek().getValue()-1+first.lengthOfMonth()+6)/7;
+            for(int r=0;r<rows;r++){LinearLayout row=horizontal(grid);for(int c=0;c<7;c++){
+                LocalDate day=start.plusDays(r*7+c);LinearLayout cell=new LinearLayout(this);cell.setOrientation(1);cell.setPadding(dp(3),dp(3),dp(3),dp(3));
+                cell.setBackground(shape(day.equals(selectedDay)?panel:paper,day.equals(selectedDay)?brand:line,5));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(mode.equals("Week")?250:92),1);lp.setMargins(1,1,1,1);row.addView(cell,lp);
+                TextView num=label(""+day.getDayOfMonth(),13);if(day.equals(LocalDate.now()))num.setTextColor(brand);else if(!day.getMonth().equals(anchor.getMonth()))num.setAlpha(.45f);cell.addView(num);
+                List<JSONObject> entries=dayShifts(day);for(int i=0;i<Math.min(3,entries.size());i++){JSONObject s=entries.get(i);TextView chip=label((s.optString("_offlineOperation").isEmpty()?"":"◷ ")+s.optString("title"),10);chip.setSingleLine(true);chip.setEllipsize(android.text.TextUtils.TruncateAt.END);chip.setTextColor(ink);chip.setBackground(shape(panel,shiftColor(s),4));cell.addView(chip,new LinearLayout.LayoutParams(-1,dp(18)));}
+                if(entries.size()>3)cell.addView(label("+"+(entries.size()-3),10));cell.setOnClickListener(v->openDay(day));
+            }}
+        }
+        if(allowed(activeCalendar(),"stampPreset")||allowed(activeCalendar(),"createShift")){
+            control(armed.isEmpty()?"Presets":"Clear",presetsBar,()->{armed="";renderCalendar();});
+            for(JSONObject p:store.presets(calendarId)){String id=p.optString("id");Button t=control(p.optString("title"),presetsBar,()->{armed=armed.equals(id)?"":id;renderCalendar();});if(armed.equals(id)){t.setTextColor(-1);t.setBackground(shape(shiftColor(p),0,8));}}
+        }
+        addButton.setEnabled(allowed(activeCalendar(),"createShift"));
     }
 
     private String base() { return prefs.getString("base", "").trim(); }
@@ -168,24 +212,12 @@ public final class MainActivity extends Activity {
             String y = b.optString("date") + b.optString("startTime");
             return x.compareTo(y);
         });
-        List<String> lines = new ArrayList<>();
-        for (JSONObject s : shownShifts) {
-            String op = s.optString("_offlineOperation");
-            String conflict = s.optString("_offlineStatus");
-            String prefix = conflict.startsWith("conflict:") ? "⚠ Conflict · " : (!op.isEmpty() ? "◷ Queued · " : "");
-            String time = s.optBoolean("isAllDay") ? "All day" : s.optString("startTime") + "–" + s.optString("endTime");
-            String notes = s.optString("notes");
-            lines.add(prefix + s.optString("date") + "   " + time + "\n" +
-                s.optString("title", "Shift") + (notes.isEmpty() ? "" : "  ·  " + notes));
-        }
-        if (lines.isEmpty()) lines.add("No shifts saved locally. Connect and tap Sync.");
-        shiftList.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, lines));
-        addButton.setEnabled(!calendarId.isEmpty());
+        renderCalendar();
         updateStatus();
     }
 
     private void updateStatus() {
-        status.setText(lastMessage + "\n" + store.pendingCount() + " pending / conflicted edits. Cached shifts remain available offline.");
+        status.setText(lastMessage + " · " + store.pendingCount() + " queued");
     }
 
     private void message(String m) {
@@ -341,7 +373,7 @@ public final class MainActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22), dp(8), dp(22), dp(8));
         scroll.addView(panel);
-        String today = LocalDate.now().toString();
+        String today = selectedDay.toString();
         EditText date = field(panel, "Date (YYYY-MM-DD)", create ? today : existing.optString("date", today));
         date.setOnClickListener(v -> {
             try {
