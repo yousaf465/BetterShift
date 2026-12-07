@@ -34,7 +34,7 @@ public final class BackgroundSyncService extends JobService {
             try (OfflineStore store = new OfflineStore(this)) {
                 SharedPreferences prefs = getSharedPreferences("bettershift-mobile", MODE_PRIVATE);
                 String base = prefs.getString("base", "");
-                if (base != null && !base.isEmpty()) {
+                if (base != null && !base.isEmpty() && store.pendingCount() > 0) {
                     new SyncClient(base, store, prefs).sync();
                 }
             } catch (Exception ex) {
