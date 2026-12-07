@@ -16,22 +16,28 @@ import java.util.UUID;
 
 /** Local cache and durable outbox. No network calls are made from this class. */
 public final class OfflineStore extends SQLiteOpenHelper {
-    public OfflineStore(Context ctx) { super(ctx, "bettershift-offline.db", null, 1); }
+    public OfflineStore(Context ctx) { super(ctx, "bettershift-offline.db", null, 2); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE calendars (id TEXT PRIMARY KEY, json TEXT NOT NULL)");
         db.execSQL("CREATE TABLE presets (id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, json TEXT NOT NULL)");
         db.execSQL("CREATE TABLE shifts (id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, json TEXT NOT NULL, operation TEXT NOT NULL DEFAULT '', base_updated TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '')");
+        createSignupTable(db);
+    }
+
+    private static void createSignupTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS signup_outbox (shift_id TEXT NOT NULL, user_id TEXT NOT NULL, desired INTEGER NOT NULL, status TEXT NOT NULL DEFAULT '', PRIMARY KEY(shift_id,user_id))");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Unimplemented offline database migration");
+        if (oldVersion < 2) createSignupTable(db); // Preserve the v1 shift cache and outbox.
     }
 
     public synchronized void clearAll() {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            db.delete("signup_outbox", null, null);
             db.delete("shifts", null, null);
             db.delete("presets", null, null);
             db.delete("calendars", null, null);
@@ -117,7 +123,77 @@ public final class OfflineStore extends SQLiteOpenHelper {
     public synchronized List<JSONObject> calendars() { return rows("SELECT json FROM calendars ORDER BY json"); }
     public synchronized List<JSONObject> presets(String calendarId) { return rows("SELECT json FROM presets WHERE calendar_id=? ORDER BY json", calendarId); }
     public synchronized List<JSONObject> shifts(String calendarId) {
-        return rows("SELECT json, operation, status FROM shifts WHERE calendar_id=? AND operation!='delete' ORDER BY json", calendarId);
+        List<JSONObject> result = rows("SELECT json, operation, status FROM shifts WHERE calendar_id=? AND operation!='delete' ORDER BY json", calendarId);
+        for (JSONObject shift : result) applyQueuedSignups(shift);
+        return result;
+    }
+
+    private void applyQueuedSignups(JSONObject shift) {
+        String shiftId = shift.optString("id");
+        JSONArray current = shift.optJSONArray("signups");
+        if (current == null) current = new JSONArray();
+        try (Cursor c = getReadableDatabase().rawQuery(
+            "SELECT user_id,desired,status FROM signup_outbox WHERE shift_id=?", new String[]{shiftId})) {
+            while (c.moveToNext()) {
+                String userId = c.getString(0);
+                boolean desired = c.getInt(1) == 1;
+                JSONArray filtered = new JSONArray();
+                for (int i = 0; i < current.length(); i++) {
+                    JSONObject member = current.optJSONObject(i);
+                    if (member != null && !userId.equals(member.optString("id"))) filtered.put(member);
+                }
+                if (desired) filtered.put(new JSONObject().put("id", userId).put("name", "You (pending)"));
+                current = filtered;
+                shift.put("_signupPending", true);
+                if (!c.getString(2).isEmpty()) shift.put("_signupStatus", c.getString(2));
+            }
+            shift.put("signups", current);
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    public static final class PendingSignup {
+        public final String shiftId, userId, status;
+        public final boolean desired;
+        PendingSignup(String shiftId, String userId, boolean desired, String status) {
+            this.shiftId = shiftId; this.userId = userId; this.desired = desired; this.status = status;
+        }
+    }
+
+    public synchronized List<PendingSignup> pendingSignups() {
+        List<PendingSignup> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+            "SELECT shift_id,user_id,desired,status FROM signup_outbox ORDER BY rowid", null)) {
+            while (c.moveToNext()) out.add(new PendingSignup(c.getString(0), c.getString(1), c.getInt(2) == 1, c.getString(3)));
+        }
+        return out;
+    }
+
+    public synchronized void queueSignup(String shiftId, String userId, boolean desired) {
+        if (shiftId.startsWith("local:")) throw new IllegalArgumentException("Sync the new shift first before signing up");
+        if (shiftId.isEmpty() || userId.isEmpty() || "single-user".equals(userId))
+            throw new IllegalArgumentException("A signed-in account is required for shift signups");
+        ContentValues v = new ContentValues();
+        v.put("shift_id", shiftId);
+        v.put("user_id", userId);
+        v.put("desired", desired ? 1 : 0);
+        v.put("status", "");
+        getWritableDatabase().insertWithOnConflict("signup_outbox", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public synchronized void signupSynced(String shiftId, String userId) {
+        getWritableDatabase().delete("signup_outbox", "shift_id=? AND user_id=?", new String[]{shiftId,userId});
+    }
+
+    public synchronized void signupConflict(String shiftId, String userId, String reason) {
+        ContentValues v = new ContentValues();
+        v.put("status", "conflict:" + reason);
+        getWritableDatabase().update("signup_outbox", v, "shift_id=? AND user_id=?", new String[]{shiftId,userId});
+    }
+
+    public synchronized void retrySignup(String shiftId, String userId) {
+        ContentValues v = new ContentValues();
+        v.put("status", "");
+        getWritableDatabase().update("signup_outbox", v, "shift_id=? AND user_id=?", new String[]{shiftId,userId});
     }
 
     public synchronized JSONObject get(String id) {
@@ -194,13 +270,14 @@ public final class OfflineStore extends SQLiteOpenHelper {
         return out;
     }
 
-    public synchronized int pendingCount() { return pending().size(); }
+    public synchronized int pendingCount() { return pending().size() + pendingSignups().size(); }
 
     public synchronized void synced(Pending item, JSONObject response) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
             db.delete("shifts", "id=?", new String[]{item.id});
+            if ("delete".equals(item.operation)) db.delete("signup_outbox", "shift_id=?", new String[]{item.id});
             if (!"delete".equals(item.operation)) {
                 JSONObject record = response == null ? item.data : response;
                 ContentValues v = values(record, item.data.optString("calendarId"));
