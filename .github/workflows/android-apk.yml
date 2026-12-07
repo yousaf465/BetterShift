@@ -47,8 +47,10 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
           test -n "$SDKMANAGER"
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
-      - name: Check offline WebView JavaScript syntax
-        run: node --check android/src/main/assets/bettershift-offline.js
+      - name: Test offline WebView transport
+        run: |
+          node --check android/src/main/assets/bettershift-offline.js
+          node --test android/tests/offline-webview.test.cjs
       - name: Build and validate debug APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
