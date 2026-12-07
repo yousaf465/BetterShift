@@ -104,7 +104,7 @@
         }));
       } catch (_) { setStatus("offline"); return false; }
       if (!r.ok && r.status !== 401 && r.status !== 403) {
-        setStatus("unavailable"); return false;
+        setStatus([502,503,504].includes(r.status) ? "offline" : "unavailable"); return false;
       }
       let live = null;
       if (r.ok) { try { live = cleanSession(await r.json()); } catch (_) { setStatus("unavailable"); return false; } }
@@ -132,7 +132,7 @@
     const rows = new Map();
     if (!account) return rows;
     for (const [k,v] of Object.entries(account.cache)) {
-      if (k.startsWith("/api/shifts?") && Array.isArray(v)) {
+      if (k.startsWith("/api/shifts?") && !new URL(k,location.origin).searchParams.has("date") && Array.isArray(v)) {
         for (const s of v) if (s?.id) rows.set(s.id, copy(s));
       }
     }
@@ -158,8 +158,8 @@
       const body = op.body || {};
       if (path === "/api/shifts" && op.method === "POST") {
         const cal = (account.cache["/api/calendars"] || []).find(c => c.id === body.calendarId);
-        const preset = Object.values(account.cache).flatMap(x => Array.isArray(x) ? x : [])
-          .find(x => x?.id === body.presetId);
+        const preset = Object.entries(account.cache).filter(([key])=>key.startsWith("/api/presets?"))
+          .flatMap(([,x]) => Array.isArray(x) ? x : []).find(x => x?.id === body.presetId);
         rows.set(op.tempId, { ...preset, ...body, id: op.tempId,
           calendar: cal ? {id:cal.id,name:cal.name,color:cal.color} : undefined,
           title: body.title || preset?.title || "Shift", color: body.color || preset?.color || "#2563eb",
@@ -200,7 +200,7 @@
       return row ? row.signups || [] : account.cache[key];
     }
     const sm = u.pathname.match(shiftPath);
-    if (sm && !u.pathname.endsWith("/stats")) return overlay().get(decodeURIComponent(sm[1])) || account.cache[key];
+    if (sm && !u.pathname.endsWith("/stats")) return overlay().get(decodeURIComponent(sm[1]));
     return account.cache[key];
   }
   function setStatus(value) { status = value; renderStatus(); }
@@ -209,7 +209,7 @@
     const queue = account?.queue || [];
     const blocked = queue.filter(op => op.state === "blocked").length;
     let bar = document.getElementById("bettershift-android-sync");
-    if (status === "online" && !queue.length) { bar?.remove(); return; }
+    if ((status === "online" || status === "signin") && !queue.length) { bar?.remove(); return; }
     if (!bar) {
       bar = document.createElement("button");
       bar.id = "bettershift-android-sync"; bar.type = "button";
@@ -392,18 +392,21 @@
           account=null; active=null; await write("active",null); setStatus("signin");
         });
       }
+      if (result.ok && /sign-in|sign-up/.test(u.pathname)) await validateSession(true);
       return result;
     }
     if (req.method === "GET" && allowedRead(u.pathname)) {
       if (!account || status === "connecting") await validateSession(false);
       try {
         if (!physicalOnline()) throw new TypeError("No connection");
+        const requestAccount = active;
         const r = await timedFetch(req.clone());
-        if (r.ok && account) {
+        if ([502,503,504].includes(r.status)) throw new TypeError("Server unavailable");
+        if (r.ok && account && requestAccount === active) {
           try {
             const data = await r.clone().json();
             await locked(async () => {
-              if (!account) return;
+              if (!account || requestAccount !== active) return;
               account.cache[keyFor(u)] = data; await save();
             });
           } catch (_) {}
@@ -425,6 +428,7 @@
       // lost. Probe first; only known-disconnected requests are queued.
       const connected = await validateSession(true);
       if (!connected && status === "offline") return enqueue(req,u);
+      if (!connected && status === "signin") return rawFetch(req); // Preserve original online guest/auth-disabled behavior.
       if (!connected) return fail("Sign in or reconnect to the server");
       if (account?.queue.length) {
         const queued = await enqueue(req,u);
@@ -434,6 +438,7 @@
     }
     return rawFetch(req);
   };
+  window.__betterShiftSyncNow = () => void replay();
   ready.then(() => { renderStatus(); void replay(); });
   window.addEventListener("online", () => void replay());
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void replay(); });
