@@ -163,7 +163,8 @@ public final class MainActivity extends Activity {
     private boolean canSignUpSelf() {
         JSONObject cal = activeCalendar();
         if (cal == null || !cal.optBoolean("signupsEnabled")) return false;
-        return cal.optBoolean("canSignUpSelf", false);
+        if (cal.has("canSignUpSelf")) return cal.optBoolean("canSignUpSelf", false);
+        return allowed(cal, "signUpSelf"); // Older BetterShift servers expose capabilities but not this derived flag.
     }
 
     private boolean signedUp(JSONObject shift, String id) {
