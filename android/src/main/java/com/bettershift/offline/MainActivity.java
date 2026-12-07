@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         prefs = getSharedPreferences("bettershift-mobile", MODE_PRIVATE);
         store = new OfflineStore(this);
+        BackgroundSyncService.schedule(this);
         buildUi();
         refreshUi();
     }
