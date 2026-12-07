@@ -56,6 +56,27 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Smoke-test release signing with a disposable CI key
+        if: github.event_name == 'pull_request'
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: '0.4.0-ci'
+        run: |
+          # This key is generated only for a disposable build verification.
+          # It is NEVER uploaded, published, or used for installable releases.
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/ci-smoke.p12" \
+            -storetype PKCS12 -storepass ci-smoke-only -keypass ci-smoke-only \
+            -alias ci-smoke -dname "CN=Android CI Smoke Test" \
+            -keyalg RSA -keysize 2048 -validity 1
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/ci-smoke.p12"
+          export ANDROID_KEYSTORE_PASSWORD="ci-smoke-only"
+          export ANDROID_KEY_ALIAS="ci-smoke"
+          export ANDROID_KEY_PASSWORD="ci-smoke-only"
+          gradle --no-daemon :android:assembleRelease
+          "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner" verify --verbose \
+            android/build/outputs/apk/release/android-release.apk
+          rm -f "$RUNNER_TEMP/ci-smoke.p12"
+
       - name: Check whether stable signing is configured
         if: github.event_name != 'pull_request'
         id: signing
