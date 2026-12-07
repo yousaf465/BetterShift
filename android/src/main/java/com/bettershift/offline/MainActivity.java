@@ -65,9 +65,33 @@ public final class MainActivity extends Activity {
         BackgroundSyncService.schedule(this);
         buildUi();
         refreshUi();
-        if (saved == null && !base().isEmpty() && prefs.getBoolean("webDefault", true)) openWeb();
+        showSetup();
+        if (saved == null && !base().isEmpty()) openWeb();
     }
+    private View legacyRoot;
+    private TextView setupStatus;
     private void openWeb(){startActivity(new Intent(this, WebActivity.class));}
+    private void showSetup(){
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(24),dp(32),dp(24),dp(20));
+        TextView title = new TextView(this);
+        title.setText("BetterShift"); title.setTextSize(28); root.addView(title);
+        setupStatus = new TextView(this); root.addView(setupStatus);
+        button(base().isEmpty() ? "Connect to server" : "Open BetterShift",root,v->{
+            if(base().isEmpty())configureServer();else openWeb();
+        });
+        button("Server address",root,v->configureServer());
+        button("Check for APK updates",root,v->checkForUpdates(true));
+        if(store.pendingCount()>0){
+            TextView warning=new TextView(this);
+            warning.setText("Pending changes from an older native version. Sync or resolve these before migrating.");
+            root.addView(warning);
+            button("Resolve legacy pending changes",root,v->setContentView(legacyRoot));
+        }
+        setContentView(root);
+        updateStatus();
+    }
 
     private Button button(String label, LinearLayout parent, View.OnClickListener onClick) {
         Button b = new Button(this);
@@ -131,6 +155,7 @@ public final class MainActivity extends Activity {
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(pos<shownCalendars.size()){String next=shownCalendars.get(pos).optString("id");if(!next.equals(calendarId))armed="";calendarId=next;refreshShifts();}}
             public void onNothingSelected(AdapterView<?> p){}
         });
+        legacyRoot=root;
         setContentView(root);
     }
     private void step(int n){anchor=mode.equals("Week")?anchor.plusWeeks(n):anchor.plusMonths(n);selectedDay=anchor;refreshShifts();}
@@ -292,6 +317,8 @@ public final class MainActivity extends Activity {
 
     private void updateStatus() {
         status.setText(lastMessage + " · " + store.pendingCount() + " queued");
+        if (setupStatus != null) setupStatus.setText(base().isEmpty() ? "Enter your self-hosted BetterShift address." :
+            base() + (store.pendingCount()>0 ? "\n" + store.pendingCount() + " legacy changes pending" : "\nOpen the original web dashboard."));
     }
 
     private void message(String m) {
@@ -349,10 +376,12 @@ public final class MainActivity extends Activity {
                         calendarId = "";
                         refreshUi();
                     }
-                    message("Server saved. Sign in and Sync.");
+                    message("Server saved. Opening BetterShift.");
+                    showSetup();
+                    openWeb();
                 } catch (Exception ex) { toast(ex.getMessage()); }
             })
-            .setNeutralButton("Clear local cache", (dialog, which) -> {
+            .setNeutralButton("Clear legacy cache", (dialog, which) -> {
                 if (store.pendingCount() != 0) {
                     toast("Cannot clear cache while offline edits are pending");
                     return;
@@ -361,7 +390,8 @@ public final class MainActivity extends Activity {
                 prefs.edit().remove("accountKey").apply();
                 calendarId = "";
                 refreshUi();
-                message("Local cache cleared. Server records are unchanged.");
+                message("Legacy cache cleared. Web offline data is unchanged.");
+                showSetup();
             })
             .setNegativeButton("Cancel", null).show();
     }
@@ -622,12 +652,12 @@ public final class MainActivity extends Activity {
         connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (connectivity != null && networkCallback == null) {
             networkCallback = new ConnectivityManager.NetworkCallback() {
-                @Override public void onAvailable(Network network) { ui.post(() -> syncNow()); }
+                @Override public void onAvailable(Network network) { ui.post(() -> {if(store.pendingCount()>0)syncNow();}); }
             };
             try { connectivity.registerDefaultNetworkCallback(networkCallback); }
             catch (RuntimeException ignored) { networkCallback = null; }
         }
-        if (!base().isEmpty()) syncNow();
+        if (!base().isEmpty() && store.pendingCount()>0) syncNow();
         // Web mode displays its own update dialog; avoid a duplicate dialog
         // attached to this Activity while the original web UI is in front.
         if (base().isEmpty() || !prefs.getBoolean("webDefault", true)) checkForUpdates(false);
