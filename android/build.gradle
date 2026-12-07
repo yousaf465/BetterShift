@@ -10,8 +10,8 @@ android {
         applicationId 'com.bettershift.offline'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '0.2.0'
+        versionCode (System.getenv('ANDROID_VERSION_CODE') ?: '4').toInteger()
+        versionName (System.getenv('ANDROID_VERSION_NAME') ?: '0.3.0')
     }
 
     compileOptions {
