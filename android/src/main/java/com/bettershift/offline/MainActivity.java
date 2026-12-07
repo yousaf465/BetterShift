@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -114,8 +115,8 @@ public final class MainActivity extends Activity {
         header.addView(calendarSpinner,new LinearLayout.LayoutParams(0,dp(48),1));
         control("Web",header,()->{if(base().isEmpty())configureServer();else openWeb();});
         control("↻",header,()->syncNow());
-        control("⚙",header,()->new AlertDialog.Builder(this).setTitle("BetterShift settings").setItems(new String[]{"Server","Sign in","Sync now","Toggle dark mode"},(d,i)->{
-            if(i==0)configureServer(); if(i==1)launchLogin(); if(i==2)syncNow(); if(i==3){prefs.edit().putBoolean("dark",!dark).apply();recreate();}
+        control("⚙",header,()->new AlertDialog.Builder(this).setTitle("BetterShift settings").setItems(new String[]{"Server","Sign in","Sync now","Check for APK updates","Toggle dark mode"},(d,i)->{
+            if(i==0)configureServer(); if(i==1)launchLogin(); if(i==2)syncNow(); if(i==3)checkForUpdates(true); if(i==4){prefs.edit().putBoolean("dark",!dark).apply();recreate();}
         }).show());
         status=label("",11); status.setPadding(dp(4),dp(4),dp(4),dp(6)); root.addView(status);
         LinearLayout nav=horizontal(root); period=label("",19); period.setTypeface(null,1); nav.addView(period,new LinearLayout.LayoutParams(0,-2,1));
@@ -578,6 +579,43 @@ public final class MainActivity extends Activity {
 
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_LONG).show(); }
 
+    private void checkForUpdates(boolean manual) {
+        long now = System.currentTimeMillis();
+        long lastCheck = prefs.getLong("lastUpdateCheck", 0);
+        if (!manual && now - lastCheck < 12L * 60 * 60 * 1000) return;
+        work.execute(() -> {
+            try {
+                UpdateChecker.Update update = UpdateChecker.check(this);
+                prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply();
+                ui.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (update == null) {
+                        if (manual) toast("BetterShift Android is up to date");
+                        return;
+                    }
+                    if (!manual && prefs.getInt("dismissedUpdateCode", 0) == update.versionCode) return;
+                    new AlertDialog.Builder(this)
+                        .setTitle("Android update available")
+                        .setMessage(update.releaseName + "\\n\\nA newer signed BetterShift APK is available on GitHub. " +
+                            "Android will verify its signing certificate before installing. " +
+                            "Older debug-signed installations may require uninstalling first; synchronize your offline edits before doing so.")
+                        .setPositiveButton("Download update", (dialog, which) -> {
+                            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl));
+                            try { startActivity(view); }
+                            catch (Exception e) { toast("No browser available to open the update"); }
+                        })
+                        .setNegativeButton("Later", (dialog, which) ->
+                            prefs.edit().putInt("dismissedUpdateCode", update.versionCode).apply())
+                        .show();
+                });
+            } catch (Exception e) {
+                if (manual) ui.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) toast("Update check failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
     @Override protected void onStart() {
         super.onStart();
         connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -589,6 +627,7 @@ public final class MainActivity extends Activity {
             catch (RuntimeException ignored) { networkCallback = null; }
         }
         if (!base().isEmpty()) syncNow();
+        checkForUpdates(false);
     }
 
     @Override protected void onStop() {
