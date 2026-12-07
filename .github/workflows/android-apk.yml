@@ -45,11 +45,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view android-v0.1.1 >/dev/null 2>&1; then
-            cp android/build/outputs/apk/debug/android-debug.apk BetterShift-Offline-v0.1.1-debug.apk
-            gh release create android-v0.1.1 BetterShift-Offline-v0.1.1-debug.apk \
+          if ! gh release view android-v0.2.0 >/dev/null 2>&1; then
+            cp android/build/outputs/apk/debug/android-debug.apk BetterShift-Offline-v0.2.0-debug.apk
+            gh release create android-v0.2.0 BetterShift-Offline-v0.2.0-debug.apk \
               --target "$GITHUB_SHA" \
-              --title "BetterShift Android v0.1.1 (Preview)" \
+              --title "BetterShift Android v0.2.0 (Preview)" \
               --notes "Offline-first Android preview. APK is debug-signed for testing; not intended for production distribution. See android/README.md for limitations." \
               --prerelease
           fi
