@@ -2,7 +2,7 @@ name: Android offline APK
 
 on:
   push:
-    branches: [main, feat/android-offline-webview]
+    branches: [main]
     paths:
       - 'android/**'
       - 'settings.gradle'
@@ -23,13 +23,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android-apk:
     # A new Android release triggers 'published'; do not recursively rebuild it.
     if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'android-')
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.signing.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,7 +88,7 @@ jobs:
           rm -f "$RUNNER_TEMP/ci-smoke.p12"
 
       - name: Check whether stable signing is configured
-        if: github.event_name != 'pull_request'
+        if: github.repository == 'panteLx/BetterShift' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -136,24 +138,24 @@ jobs:
             BetterShift-Android-sha256.txt
           retention-days: 90
           if-no-files-found: error
-      - name: Publish signed APK on GitHub release
-        if: steps.signing.outputs.enabled == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'release')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
-        run: |
-          if [ -n "$RELEASE_TAG" ]; then
-            gh release upload "$RELEASE_TAG" \
-              BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt --clobber
-          else
-            TAG="android-v0.5.0-$GITHUB_RUN_NUMBER"
-            gh release create "$TAG" \
-              BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt \
-              --target "$GITHUB_SHA" \
-              --title "BetterShift Android 0.5.0 (build $GITHUB_RUN_NUMBER)" \
-              --notes "Stable-key signed APK. Original BetterShift WebView online and offline, with account-bound scheduler outbox. See android/README.md." \
-              --prerelease
-          fi
       - name: Delete temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/bettershift-release.jks"
+
+  publish-android-release:
+    needs: android-apk
+    if: github.repository == 'panteLx/BetterShift' && github.event_name == 'release' && needs.android-apk.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BetterShift-Android-signed
+      - name: Attach signed APK to existing upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt
