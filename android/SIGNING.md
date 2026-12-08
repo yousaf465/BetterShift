@@ -35,16 +35,18 @@ Use secret values, not plain variables. The GitHub workflow decodes the keystore
 
 ## Publish updates
 
-- On each Android source push to `main`, GitHub Actions builds an installable **debug artifact** and (if all four secrets are present) a **release-signed APK**.
-- Signed builds are published under **GitHub Releases** with three assets: `BetterShift-Android-signed.apk`, `BetterShift-Android-version.txt`, and `BetterShift-Android-sha256.txt`.
-- When an ordinary BetterShift GitHub release is published, the same workflow attaches the signed Android APK and version files to that release. Android-tagged releases are excluded from this trigger to avoid a loop.
+- On Android source pushes to upstream `main`, GitHub Actions builds a debug artifact and, if maintainers configure all four signing secrets, a signed build artifact. Pull requests do not use production signing secrets.
+- On official upstream release publication, a separate release-only job can attach three assets: `BetterShift-Android-signed.apk`, `BetterShift-Android-version.txt`, and `BetterShift-Android-sha256.txt`.
+- The workflow attaches files to existing official upstream releases; it does not create new release tags automatically. Android-tagged releases are excluded from the release trigger.
 - In-app update checking reads only the public GitHub releases index and looks for the **signed** APK plus its version metadata. If a newer `versionCode` exists, the app offers an explicit download link. Android performs the actual package-signature verification during installation.
 - If the four secrets are missing, the debug build still succeeds but **no signed release is published**. This is intentional; unsigned releases cannot reliably upgrade earlier installations.
 - On the device, open **Settings → Check for APK updates** for an immediate check. Automatic checking runs when the offline screen opens, no more than once every 12 hours after a successful check.
 
 The update checker needs public read access to the GitHub releases. A private repository's release assets will not be available to an unauthenticated APK updater. It does not embed GitHub credentials.
 
-## Offline self-signup behavior
+## Legacy native offline self-signup migration
+
+The original WebView implementation is the default; the following native queue exists only for migration and recovery of pending edits from earlier preview APKs. See [README.md](README.md) for current WebView support.
 
 The Android offline calendar caches `signups` from BetterShift's shift-list API. When a calendar permits self-signup, tapping a shift offers **Sign up for shift** or **Withdraw my signup**. The choice is persisted in the local SQLite `signup_outbox` until the app reconnects. The outbox keeps the user's *desired final membership state*, so multiple offline toggles collapse into one queued operation.
 
