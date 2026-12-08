@@ -14,9 +14,9 @@ import java.nio.charset.StandardCharsets;
 /** Looks for a newer, stably signed APK published on the official GitHub releases. */
 public final class UpdateChecker {
     private static final String API =
-        "https://api.github.com/repos/yousaf465/BetterShift/releases?per_page=30";
+        "https://api.github.com/repos/panteLx/BetterShift/releases?per_page=30";
     private static final String DOWNLOAD_PREFIX =
-        "https://github.com/yousaf465/BetterShift/releases/download/";
+        "https://github.com/panteLx/BetterShift/releases/download/";
 
     public static final class Update {
         public final String releaseName, downloadUrl;
