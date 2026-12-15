@@ -2,7 +2,7 @@ name: Android offline APK
 
 on:
   push:
-    branches: [main, feat/android-offline-webview]
+    branches: [main, feat/android-offline-webview, feat/android-roster-ocr]
     paths:
       - 'android/**'
       - 'settings.gradle'
@@ -50,11 +50,12 @@ jobs:
       - name: Test offline WebView transport
         run: |
           node --check android/src/main/assets/bettershift-offline.js
+          node --check android/src/main/assets/roster-import.js
           node --test android/tests/offline-webview.test.cjs
       - name: Build and validate debug APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.5.0' }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.6.0' }}
         run: gradle --no-daemon :android:assembleDebug
       - name: Upload debug build artifact
         uses: actions/upload-artifact@v4
@@ -68,7 +69,7 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: '0.5.0-ci'
+          ANDROID_VERSION_NAME: '0.6.0-ci'
         run: |
           # This key is generated only for a disposable build verification.
           # It is NEVER uploaded, published, or used for installable releases.
@@ -113,7 +114,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.5.0' }}
+          ANDROID_VERSION_NAME: ${{ github.event.release.tag_name || '0.6.0' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -146,11 +147,11 @@ jobs:
             gh release upload "$RELEASE_TAG" \
               BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt --clobber
           else
-            TAG="android-v0.5.0-$GITHUB_RUN_NUMBER"
+            TAG="android-v0.6.0-$GITHUB_RUN_NUMBER"
             gh release create "$TAG" \
               BetterShift-Android-signed.apk BetterShift-Android-version.txt BetterShift-Android-sha256.txt \
               --target "$GITHUB_SHA" \
-              --title "BetterShift Android 0.5.0 (build $GITHUB_RUN_NUMBER)" \
+              --title "BetterShift Android 0.6.0 (build $GITHUB_RUN_NUMBER)" \
               --notes "Stable-key signed APK. Original BetterShift WebView online and offline, with account-bound scheduler outbox. See android/README.md." \
               --prerelease
           fi
