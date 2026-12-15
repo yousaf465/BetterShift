@@ -1,0 +1,44 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { build } from "esbuild";
+import postcss from "postcss";
+import tailwind from "@tailwindcss/postcss";
+
+const root=process.cwd();
+const asset=path.join(root,"android/src/main/assets/roster-import.js");
+const parser=path.join(root,"scripts/.generated-roster-parser.js");
+const cssModule=path.join(root,"scripts/.generated-roster-css.js");
+const old=await fs.readFile(asset,"utf8");
+const start=old.indexOf("const defaults=");
+const end=old.indexOf("let panel,words=");
+if(start<0||end<0)throw new Error("Missing roster parser source");
+await fs.writeFile(parser,old.slice(start,end)+"\nexport {parse,norm};\n");
+try {
+ const cssPath=path.join(root,"app/globals.css");
+ const processed=await postcss([tailwind({base:root,optimize:true})]).process(await fs.readFile(cssPath,"utf8"),{from:cssPath});
+ const tree=postcss.parse(processed.css);
+ // Scope the original design system and Tailwind utilities to the Android component roots.
+ // Leave keyframes and custom-property registrations unchanged.
+ tree.walkRules(rule=>{
+   let parent=rule.parent;
+   while(parent){
+     if(parent.type==="rule"||parent.type==="atrule"&&/keyframes$/i.test(parent.name))return;
+     parent=parent.parent;
+   }
+   rule.selectors=rule.selectors.map(raw=>{
+     const s=raw.trim();
+     if(s===":root"||s===":host"||s==="html"||s==="body")return ".bs-roster-ui";
+     if(s===".dark"||s==="html.dark")return "html.dark .bs-roster-ui";
+     if(s.startsWith(".dark "))return "html.dark .bs-roster-ui "+s.slice(6);
+     return ".bs-roster-ui "+s;
+   });
+ });
+ const css=tree.toString();
+ if(!css.includes("bs-roster-ui")||!css.includes("--surface-card")||!css.includes(".bg-primary"))throw new Error("Original BetterShift styles did not compile");
+ await fs.writeFile(cssModule,"export default "+JSON.stringify(css)+";\n");
+ const result=await build({entryPoints:["scripts/android-roster-ui.tsx"],bundle:true,write:false,format:"iife",platform:"browser",target:"chrome100",jsx:"automatic",define:{"process.env.NODE_ENV":"\"production\""},minify:true});
+ const code=result.outputFiles[0].text;
+ if(!code.includes("BetterShift Android 0.6.1")||code.length<100000)throw new Error("Incomplete scanner bundle");
+ await fs.writeFile(asset,code);
+ console.log("Bundled original BetterShift React components and scoped stylesheet:",code.length,"bytes");
+} finally {await fs.rm(parser,{force:true});await fs.rm(cssModule,{force:true})}
