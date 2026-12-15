@@ -27,21 +27,41 @@ function parse(words,year,month,names){
 }
 let panel,words=[],entries=[];
 const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(parent)parent.append(e);return e};
-function open(){if(panel){panel.remove();panel=null;return}panel=el("section","",document.body);Object.assign(panel.style,{position:"fixed",inset:"8px",overflow:"auto",zIndex:"2147483647",background:"var(--surface-card,#fff)",color:"var(--fg-strong,#101828)",padding:"16px",border:"1px solid #888",borderRadius:"12px"});el("h2","Import duty roster",panel);el("button","Close",panel).onclick=()=>{panel.remove();panel=null};
- const name=el("input","",panel);name.placeholder="Doctor name (Yousaf aliases recognized automatically)";name.value=localStorage.getItem("rosterAliases")||"Yousaf";
- const year=el("input","",panel);year.type="number";year.value=new Date().getFullYear();const month=el("input","",panel);month.type="number";month.min=1;month.max=12;month.value=new Date().getMonth()+1;
- el("p","Starting year and month (for rosters without full dates)",panel);
- const cal=el("select","",panel),status=el("p","",panel),preview=el("div","",panel);
+function styleScanner(){
+ if(document.getElementById("roster-style"))return;
+ const style=el("style","",document.head);style.id="roster-style";style.textContent=`
+ #roster-panel{font:inherit;font-size:14px;background:var(--surface-card);color:var(--fg-strong);border:1px solid var(--line);border-radius:14px;box-shadow:var(--elevation-sheet);display:flex;flex-direction:column;gap:12px}
+ #roster-panel h2{font-size:18px;font-weight:600;margin:0}
+ #roster-panel p,#roster-panel small{color:var(--fg-tertiary);font-size:12px}
+ #roster-panel input:not([type=checkbox]),#roster-panel select{font:inherit;min-width:0;width:100%;height:40px;padding:8px 10px;border:1px solid var(--control);border-radius:8px;background:var(--surface-card);color:var(--fg-strong)}
+ #roster-panel button,#roster-import-button{font:inherit;font-weight:600;min-height:36px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--surface-card);color:var(--fg-secondary)}
+ #roster-panel button:hover,#roster-import-button:hover{background:var(--surface-sunken)}
+ #roster-panel button.roster-primary{background:var(--brand);color:white;border-color:var(--brand)}
+ #roster-panel button:disabled{opacity:.5}
+ #roster-panel label{display:block;font-size:12px;font-weight:600;color:var(--fg-secondary)}
+ #roster-panel .roster-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+ #roster-panel .roster-duty{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-panel);display:grid;gap:8px;margin-bottom:8px}
+ #roster-panel input[type=checkbox]{accent-color:var(--brand);width:18px;height:18px}
+ #roster-panel .roster-footer{position:sticky;bottom:0;background:var(--surface-card);padding:10px 0;display:grid;gap:8px;border-top:1px solid var(--line)}
+ `;
+}
+function field(parent,label,tag="input"){const l=el("label",label,parent);return el(tag,"",l)}
+function open(){if(panel){panel.remove();panel=null;return}styleScanner();panel=el("section","",document.body);panel.id="roster-panel";panel.setAttribute("role","dialog");panel.setAttribute("aria-label","Import duty roster");Object.assign(panel.style,{position:"fixed",inset:"max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom))",overflow:"auto",zIndex:"2147483647",padding:"16px"});const header=el("div","",panel);Object.assign(header.style,{display:"flex",justifyContent:"space-between",alignItems:"center"});el("h2","Import duty roster",header);el("button","Close",header).onclick=()=>{panel.remove();panel=null;window.__rosterOCR=null};
+ el("p","Scan a roster, review your duties and add them to your calendar.",panel);
+ const name=field(panel,"Doctor name");name.placeholder="Yousaf";name.value=localStorage.getItem("rosterAliases")||"Yousaf";
+ const grid=el("div","",panel);grid.className="roster-grid";
+ const year=field(grid,"Year");year.type="number";year.value=new Date().getFullYear();const month=field(grid,"Month");month.type="number";month.min=1;month.max=12;month.value=new Date().getMonth()+1;
+ const cal=field(panel,"Calendar","select"),status=el("p","",panel);status.setAttribute("role","status");const preview=el("div","",panel);
  fetch("/api/calendars").then(r=>{if(!r.ok)throw Error("Calendar unavailable");return r.json()}).then(cs=>cs.forEach(c=>{const o=el("option",c.name,cal);o.value=c.id})).catch(e=>status.textContent=e.message);
- const render=()=>{preview.replaceChildren();entries.forEach((r,i)=>{const row=el("div","",preview);const check=el("input","",row);check.type="checkbox";check.checked=true;r.check=check;for(const k of ["date","type","start","end"]){const f=el("input","",row);f.value=r[k];f.type=k==="date"?"date":k==="type"?"text":"time";f.oninput=()=>r[k]=f.value}el("small",r.source,row)});status.textContent=entries.length+" candidate duties. Verify every row against the scan."};
+ const render=()=>{preview.replaceChildren();entries.forEach((r,i)=>{const row=el("div","",preview);row.className="roster-duty";const selection=el("label","Include duty ",row);const check=el("input","",selection);check.type="checkbox";check.checked=true;r.check=check;const fields=el("div","",row);fields.className="roster-grid";for(const k of ["date","type","start","end"]){const f=field(fields,({date:"Date",type:"Duty",start:"Start",end:"End"})[k]);f.value=r[k];f.type=k==="date"?"date":k==="type"?"text":"time";f.oninput=()=>r[k]=f.value}el("small",r.source,row)});status.textContent=entries.length+" candidate duties. Verify every row against the scan."};
  const extract=()=>{localStorage.setItem("rosterAliases",name.value);entries=parse(words,+year.value,+month.value,name.value.split(",").map(norm).filter(Boolean));render()};
  window.__rosterOCR=w=>{words=w;extract()};
- el("button","Choose scanned image",panel).onclick=()=>{if(window.RosterScanner)RosterScanner.postMessage("pick");else status.textContent="OCR requires the Android app and current WebView."};
+ const scan=el("button","Choose scanned image",panel);scan.className="roster-primary";panel.insertBefore(scan,preview);scan.onclick=()=>{if(window.RosterScanner)RosterScanner.postMessage("pick");else status.textContent="OCR requires the Android app and current WebView."};
  el("button","Re-extract",panel).onclick=extract;
  el("button","Add manual row",panel).onclick=()=>{entries.push({date:"",type:"",start:"",end:"",source:"Manual"});render()};
- const importButton=el("button","Import selected duties",panel);
+ const footer=el("div","",panel);footer.className="roster-footer";const importButton=el("button","Import selected duties",footer);importButton.className="roster-primary";
  importButton.onclick=async()=>{const selected=entries.filter(r=>r.check.checked);if(!cal.value||!selected.length)return; if(selected.some(r=>!r.date||!r.type||!r.start||!r.end||r.start===r.end)){status.textContent="Complete all selected dates and timings first.";return}if(!confirm("Import "+selected.length+" reviewed duties?"))return;importButton.disabled=true;let added=0,skipped=0;try{const response=await fetch("/api/shifts?calendarId="+encodeURIComponent(cal.value));if(!response.ok)throw Error("Load this calendar online first.");const existing=await response.json();for(const r of selected){if(existing.some(s=>String(s.calendarDay||s.date).slice(0,10)===r.date&&s.startTime===r.start&&s.endTime===r.end)){skipped++;continue}const body={calendarId:cal.value,date:r.date,title:r.type,startTime:r.start,endTime:r.end,color:"#2563eb",isAllDay:false};const res=await fetch("/api/shifts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!res.ok)throw Error("Import stopped: HTTP "+res.status);existing.push(body);added++;r.check.checked=false}status.textContent=added+" saved, "+skipped+" duplicates skipped. Reload calendar to view."}catch(e){status.textContent=added+" saved before stopping. "+e.message}finally{importButton.disabled=false}};
 }
-function mount(){if(!document.body||document.getElementById("roster-import-button"))return;const b=el("button","Scan roster",document.body);b.id="roster-import-button";Object.assign(b.style,{position:"fixed",right:"10px",top:"70px",zIndex:"9999",padding:"8px",borderRadius:"8px",background:"var(--surface-card,#fff)",color:"var(--fg-strong,#101828)",border:"1px solid #888"});b.onclick=open}
-document.addEventListener("DOMContentLoaded",mount);
+function mount(){if(!document.body||location.pathname!=="/"||document.getElementById("roster-import-button"))return;const header=document.querySelector("header");if(!header)return;styleScanner();const b=el("button","",header);b.id="roster-import-button";b.type="button";b.title="Scan duty roster";b.setAttribute("aria-label","Scan duty roster");b.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M7 12h10M7 9h10M7 15h7"/></svg>';Object.assign(b.style,{display:"inline-flex",alignItems:"center",justifyContent:"center",margin:"4px 16px",width:"36px",height:"36px",padding:"0"});b.onclick=open}
+document.addEventListener("DOMContentLoaded",()=>{mount();new MutationObserver(mount).observe(document.body,{childList:true,subtree:true})});
 })();
