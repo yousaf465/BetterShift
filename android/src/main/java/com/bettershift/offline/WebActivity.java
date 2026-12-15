@@ -49,6 +49,20 @@ public final class WebActivity extends Activity {
      ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
      while((n=in.read(buf))!=-1)out.write(buf,0,n);
      WebViewCompat.addDocumentStartJavaScript(web,out.toString("UTF-8"),Collections.singleton(base));
+     try(InputStream roster=getAssets().open("roster-import.js")){
+       ByteArrayOutputStream js=new ByteArrayOutputStream();
+       while((n=roster.read(buf))!=-1)js.write(buf,0,n);
+       WebViewCompat.addDocumentStartJavaScript(web,js.toString("UTF-8"),Collections.singleton(base));
+     }
+     if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+       WebViewCompat.addWebMessageListener(web,"RosterScanner",Collections.singleton(base),
+         (view,message,origin,mainFrame,reply)->{
+           if(mainFrame && "pick".equals(message.getData()) && !isFinishing()){
+             Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+             picker.setType("image/*");picker.addCategory(Intent.CATEGORY_OPENABLE);
+             startActivityForResult(picker,601);
+           }
+         });
    }catch(Exception e){Toast.makeText(this,"Offline transport could not initialize",Toast.LENGTH_LONG).show();}
  }else{
    Toast.makeText(this,"Update Android System WebView for offline editing support",Toast.LENGTH_LONG).show();
@@ -75,6 +89,27 @@ public final class WebActivity extends Activity {
  // Keep the original web UI full screen, including when the connection is lost.
  web.loadUrl(base+"/");
  checkSignedUpdates();
+ }
+ @Override protected void onActivityResult(int request,int result,Intent data){
+   super.onActivityResult(request,result,data);
+   if(request!=601||result!=RESULT_OK||data==null||data.getData()==null)return;
+   try{
+     com.google.mlkit.vision.common.InputImage image=com.google.mlkit.vision.common.InputImage.fromFilePath(this,data.getData());
+     com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(
+       com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+     recognizer.process(image).addOnSuccessListener(resultText->{
+       org.json.JSONArray words=new org.json.JSONArray();
+       for(com.google.mlkit.vision.text.Text.TextBlock block:resultText.getTextBlocks())
+         for(com.google.mlkit.vision.text.Text.Line line:block.getLines())
+           for(com.google.mlkit.vision.text.Text.Element element:line.getElements()){
+             android.graphics.Rect r=element.getBoundingBox();if(r==null)continue;
+             try{words.put(new org.json.JSONObject().put("text",element.getText()).put("x",r.centerX()).put("y",r.centerY()).put("h",r.height()));}catch(Exception ignored){}
+           }
+       if(!isDestroyed()&&web!=null&&cache.sameOrigin(Uri.parse(web.getUrl())))
+         web.evaluateJavascript("window.__rosterOCR && window.__rosterOCR("+words.toString()+")",null);
+     }).addOnFailureListener(e->Toast.makeText(this,"OCR failed: "+e.getMessage(),Toast.LENGTH_LONG).show())
+       .addOnCompleteListener(t->recognizer.close());
+   }catch(Exception e){Toast.makeText(this,"Unable to read image",Toast.LENGTH_LONG).show();}
  }
  private void checkSignedUpdates(){
    SharedPreferences prefs=getSharedPreferences("bettershift-mobile",MODE_PRIVATE);
