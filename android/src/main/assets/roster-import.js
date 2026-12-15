@@ -2,7 +2,7 @@
 if(window.top!==window)return;
 const defaults={"Morning":["08:00","15:00"],"Evening":["15:00","21:00"],"Night":["21:00","08:00"],"Extended day":["","20:00"],"Radiology USG":["15:00","21:00"],"Radiology day":["08:00","20:00"],"Radiology night":["21:00","08:00"],"External CT/MRI calls":["",""],"Assistant resident":["",""],"Senior resident":["",""],"Consultant on call":["",""]};
 const months="jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-const norm=s=>s.toLowerCase().replace(/[^a-z]/g,"");
+const norm=s=>{const n=s.toLowerCase().replace(/[^a-z]/g,"").replace(/^dr(?=yousaf$|yusuf$|yususf$)/,"");return ["yusuf","yususf","yousaf"].includes(n)?"yousaf":n};
 const match=(s,names)=>s.split(/\s*(?:\+|,|;|\bDr\.?\s+)/i).some(v=>names.includes(norm(v)));
 function parse(words,year,month,names){
  const rows=[],out=[];const heights=words.map(w=>w.h).sort((a,b)=>a-b),tol=Math.max(3,(heights[Math.floor(heights.length/2)]||12)*.65);
@@ -28,7 +28,7 @@ function parse(words,year,month,names){
 let panel,words=[],entries=[];
 const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(parent)parent.append(e);return e};
 function open(){if(panel){panel.remove();panel=null;return}panel=el("section","",document.body);Object.assign(panel.style,{position:"fixed",inset:"8px",overflow:"auto",zIndex:"2147483647",background:"var(--surface-card,#fff)",color:"var(--fg-strong,#101828)",padding:"16px",border:"1px solid #888",borderRadius:"12px"});el("h2","Import duty roster",panel);el("button","Close",panel).onclick=()=>{panel.remove();panel=null};
- const name=el("input","",panel);name.placeholder="Names / aliases, comma separated";name.value=localStorage.getItem("rosterAliases")||"Yousaf,Yusuf,Yususf";
+ const name=el("input","",panel);name.placeholder="Doctor name (Yousaf aliases recognized automatically)";name.value=localStorage.getItem("rosterAliases")||"Yousaf";
  const year=el("input","",panel);year.type="number";year.value=new Date().getFullYear();const month=el("input","",panel);month.type="number";month.min=1;month.max=12;month.value=new Date().getMonth()+1;
  el("p","Starting year and month (for rosters without full dates)",panel);
  const cal=el("select","",panel),status=el("p","",panel),preview=el("div","",panel);
