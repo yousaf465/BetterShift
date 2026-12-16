@@ -38,7 +38,12 @@ try {
  await fs.writeFile(cssModule,"export default "+JSON.stringify(css)+";\n");
  const result=await build({entryPoints:["scripts/android-roster-ui.tsx"],bundle:true,write:false,format:"iife",platform:"browser",target:"chrome100",jsx:"automatic",define:{"process.env.NODE_ENV":"\"production\""},minify:true});
  const code=result.outputFiles[0].text;
- if(!code.includes("BetterShift Android 0.6.1")||code.length<100000)throw new Error("Incomplete scanner bundle");
+ if(!code.includes("BetterShift Android 0.6.2")||code.length<100000)throw new Error("Incomplete scanner bundle");
  await fs.writeFile(asset,code);
+ const setup=await build({entryPoints:["scripts/android-server-ui.tsx"],bundle:true,write:false,format:"iife",platform:"browser",target:"chrome100",jsx:"automatic",define:{"process.env.NODE_ENV":"\"production\""},minify:true});
+ const setupCode=setup.outputFiles[0].text;
+ if(!setupCode.includes("BetterShift Android 0.6.2")||setupCode.length<100000)throw new Error("Incomplete server setup bundle");
+ await fs.writeFile(path.join(root,"android/src/main/assets/server-connection.js"),setupCode);
+ await fs.writeFile(path.join(root,"android/src/main/assets/server-connection.css"),processed.css);
  console.log("Bundled original BetterShift React components and scoped stylesheet:",code.length,"bytes");
 } finally {await fs.rm(parser,{force:true});await fs.rm(cssModule,{force:true})}

@@ -69,9 +69,84 @@ public final class MainActivity extends Activity {
         if (saved == null && !base().isEmpty()) openWeb();
     }
     private View legacyRoot;
+    private android.webkit.WebView setupWeb;
+    private androidx.webkit.JavaScriptReplyProxy setupReply;
+    private static final String SETUP_ORIGIN="https://appassets.androidplatform.net";
+    private static final String SETUP_PAGE=SETUP_ORIGIN+"/assets/server-connection.html";
+    private void sendSetupState(String notice,String error){
+        if(setupReply==null)return;
+        try{
+            JSONObject state=new JSONObject().put("base",base()).put("pending",store.pendingCount())
+              .put("dark",prefs.getBoolean("dark",(getResources().getConfiguration().uiMode&48)==32));
+            if(notice!=null)state.put("message",notice);
+            if(error!=null)state.put("error",error);
+            setupReply.postMessage(state.toString());
+        }catch(Exception ignored){}
+    }
+    private void showSetup(){
+        if(isFinishing()||isDestroyed())return;
+        setupStatus=null;
+        if(setupWeb!=null){
+            if(setupWeb.getParent() instanceof ViewGroup)((ViewGroup)setupWeb.getParent()).removeView(setupWeb);
+            setContentView(setupWeb);sendSetupState(null,null);return;
+        }
+        if(!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)){
+            showNativeSetup();return;
+        }
+        try(java.io.InputStream ignored=getAssets().open("server-connection.js")){}catch(Exception missing){showNativeSetup();return;}
+        final androidx.webkit.WebViewAssetLoader loader=new androidx.webkit.WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/",new androidx.webkit.WebViewAssetLoader.AssetsPathHandler(this)).build();
+        setupWeb=new android.webkit.WebView(this);
+        android.webkit.WebSettings settings=setupWeb.getSettings();
+        settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(false);
+        settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        setupWeb.setWebViewClient(new android.webkit.WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest request){return !SETUP_PAGE.equals(request.getUrl().toString());}
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView v,android.webkit.WebResourceRequest request){
+                String url=request.getUrl().toString();
+                if(url.equals(SETUP_PAGE)||url.equals(SETUP_ORIGIN+"/assets/server-connection.js")||url.equals(SETUP_ORIGIN+"/assets/server-connection.css")){
+                    android.webkit.WebResourceResponse response=loader.shouldInterceptRequest(request.getUrl());if(response!=null)return response;
+                }
+                return new android.webkit.WebResourceResponse("text/plain","UTF-8",403,"Forbidden",java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));
+            }
+        });
+        androidx.webkit.WebViewCompat.addWebMessageListener(setupWeb,"ServerConnection",java.util.Collections.singleton(SETUP_ORIGIN),(view,msg,origin,mainFrame,reply)->{
+            if(!mainFrame||!SETUP_ORIGIN.equals(origin.toString())||!SETUP_PAGE.equals(view.getUrl())||isFinishing()||isDestroyed())return;
+            setupReply=reply;
+            try{
+                JSONObject data=new JSONObject(msg.getData());
+                switch(data.optString("action")){
+                    case "init":sendSetupState(null,null);break;
+                    case "theme":prefs.edit().putBoolean("dark",data.optBoolean("dark")).apply();sendSetupState(null,null);break;
+                    case "connect":{
+                        String next=checkedServer(data.optString("address"));
+                        if(!next.equals(base())){
+                            if(store.pendingCount()!=0){sendSetupState(null,"Sync or resolve outstanding edits before changing servers.");return;}
+                            store.clearAll();prefs.edit().remove("accountKey").putString("base",next).apply();calendarId="";refreshUi();
+                        }
+                        message("Server saved. Opening BetterShift.");sendSetupState(null,null);openWeb();break;
+                    }
+                    case "legacy":if(store.pendingCount()>0)setContentView(legacyRoot);break;
+                    case "updates":checkForUpdates(true);break;
+                    case "clear":
+                        if(store.pendingCount()!=0){sendSetupState(null,"Cannot clear cache while offline edits are pending.");return;}
+                        store.clearAll();prefs.edit().remove("accountKey").apply();calendarId="";refreshUi();
+                        message("Legacy cache cleared. Web offline data is unchanged.");sendSetupState("Legacy cache cleared. Web offline data is unchanged.",null);break;
+                    default:break;
+                }
+            }catch(Exception e){sendSetupState(null,e.getMessage()==null?"Unable to save server address.":e.getMessage());}
+        });
+        setContentView(setupWeb);setupWeb.loadUrl(SETUP_PAGE);
+    }
+    private void configureServer(){
+        showSetup();
+        if(setupWeb==null)configureNativeServer();
+    }
+
     private TextView setupStatus;
     private void openWeb(){startActivity(new Intent(this, WebActivity.class));}
-    private void showSetup(){
+    private void showNativeSetup(){
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(24),dp(32),dp(24),dp(20));
@@ -352,7 +427,7 @@ public final class MainActivity extends Activity {
         return candidate;
     }
 
-    private void configureServer() {
+    private void configureNativeServer() {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -674,6 +749,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         work.shutdown();
+        if(setupWeb!=null){setupWeb.destroy();setupWeb=null;setupReply=null;}
         store.close();
         super.onDestroy();
     }
