@@ -10,8 +10,8 @@ android {
         applicationId 'com.bettershift.offline'
         minSdk 26
         targetSdk 35
-        versionCode = Integer.parseInt(System.getenv('ANDROID_VERSION_CODE') ?: '5')
-        versionName = System.getenv('ANDROID_VERSION_NAME') ?: '0.5.0'
+        versionCode = Integer.parseInt(System.getenv('ANDROID_VERSION_CODE') ?: '7')
+        versionName = System.getenv('ANDROID_VERSION_NAME') ?: '0.6.2'
     }
 
     signingConfigs {
@@ -43,6 +43,7 @@ android {
 
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
 
 // Use the original BetterShift launcher artwork, not a recreated vector.

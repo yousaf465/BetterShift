@@ -1,1 +1,0 @@
-ALTER TABLE `shift_presets` ADD `archived_at` integer;

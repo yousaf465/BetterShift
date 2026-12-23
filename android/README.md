@@ -1,4 +1,4 @@
-# BetterShift Android — offline WebView (0.5.0 preview)
+# BetterShift Android — offline WebView (0.6.2 preview)
 
 The app opens the **actual BetterShift web dashboard** from your configured self-hosted server. It does not duplicate the React calendar, dialogs, themes, fonts or icons in a native UI. Android launcher artwork is copied from the repository's original BetterShift PNG during the build.
 
@@ -26,13 +26,18 @@ There is no new server endpoint or Docker image requirement for this transport: 
 - The application shell can be recovered after an offline restart when cached resources are available. End-to-end Android device rendering and actual-server synchronization must still be tested.
 - The cache and outbox reside in app-private device storage; they are not additionally encrypted at rest. Never clear app data or uninstall with pending changes. A first transition from the old debug certificate to a permanent release certificate may require uninstalling after syncing.
 
+## Scan a duty roster
+
+Open the scanner in the dashboard header. Enter your name as printed on the roster and separate alternative spellings with commas. Select the month, year, destination calendar and image. ML Kit reads the image on the device. Review each suggested duty, fill in missing times and confirm the import. Earlier end times indicate overnight shifts. Offline changes sync when the app reconnects.
+
 ## Updates and builds
 
-In-app update prompts continue to check official signed GitHub Release assets. For a production-signed update, supply the same four signing secrets documented in [SIGNING.md](SIGNING.md). Do not change the permanent signing certificate between releases.
+In-app update prompts continue to check standalone signed GitHub Release assets. For a production-signed update, supply the same four signing secrets documented in [SIGNING.md](SIGNING.md). Do not change the permanent signing certificate between releases.
 
 ```bash
+bash setup-ui.sh
 node --check android/src/main/assets/bettershift-offline.js
-node --test android/tests/offline-webview.test.cjs
+node --test android/tests/*.test.mjs
 gradle :android:assembleDebug
 ```
 
