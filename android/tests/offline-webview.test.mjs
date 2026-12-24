@@ -12,7 +12,22 @@ function environment(shared, server) {
   class Navigator {}
   // Expose the prototype carrying the actual getter (the script captures it).
   const NavigatorType = navigator.constructor;
-  const document = {body:null,hidden:false,addEventListener(){}};
+  // Exercise the actual review controls without exposing queue mutation APIs.
+  function element(tag){
+    return {tag,children:[],style:{},setAttribute(){},showModal(){},
+      appendChild(child){child.parent=this;this.children.push(child);},
+      replaceChildren(){this.children=[];},
+      remove(){this.parent.children=this.parent.children.filter(c=>c!==this);}
+    };
+  }
+  const all = node => [node,...node.children.flatMap(all)];
+  const document = {body:element("body"),hidden:false,addEventListener(){},
+    createElement:element,getElementById:id=>all(document.body).find(el=>el.id===id)};
+  function action(label,index=0){
+    const controls=all(document.body).filter(el=>el.tag==="button"&&el.textContent===label);
+    assert.ok(controls[index],"Missing control "+label);
+    return controls[index].onclick;
+  }
   const events = new Map();
   const win = {addEventListener(name,fn){events.set(name,fn);}};
   win.top = win;
@@ -24,7 +39,7 @@ function environment(shared, server) {
         r.result = {createObjectStore(){}, transaction(){
           const t = {objectStore(){return {
             get(key){const req={};queueMicrotask(()=>{req.result=structuredClone(shared.get(key));req.onsuccess?.();});return req;},
-            put(value,key){shared.set(key,structuredClone(value));queueMicrotask(()=>t.oncomplete?.());}
+            put(value,key){if(server.failSave){queueMicrotask(()=>t.onabort());return;}shared.set(key,structuredClone(value));queueMicrotask(()=>t.oncomplete?.());}
           }}};
           return t;
         }};
@@ -37,6 +52,8 @@ function environment(shared, server) {
   win.fetch=async req=>{
     if(!server.online)throw new TypeError("Offline");
     const u=new URL(req.url),p=u.pathname,m=req.method;
+    if(server.rejectCreate && p==="/api/shifts" && m==="POST")return response({error:"Invalid preset"},422);
+    if(server.rejectEdit && p==="/api/shifts/server-1" && m==="PUT")return response({},403);
     if(p==="/api/auth/get-session")return response(server.user?{user:{id:server.user,name:server.user},session:{token:"do-not-cache"}}:null);
     if(p==="/api/calendars")return response([{id:"c1",name:"Roster",ownerId:server.user,signupsEnabled:true,capabilities:["viewShifts","createShift","editAnyShift","deleteAnyShift","signUpSelf"]}]);
     if(p==="/api/shifts"&&m==="GET")return response([...server.rows.values()]);
@@ -58,7 +75,10 @@ function environment(shared, server) {
     const sm=p.match(/^\/api\/shifts\/([^/]+)$/);
     if(sm){
       const row=server.rows.get(sm[1]);if(!row)return response({error:"not found"},404);
-      if(m==="GET")return response(row);
+      if(m==="GET"){
+        if(server.switchOnCheck)server.user="bob";
+        return response(row);
+      }
       if(m==="PUT"){Object.assign(row,await req.json(),{updatedAt:"v"+(++server.edited+1)});return response(row);}
       if(m==="DELETE"){server.rows.delete(sm[1]);return response({success:true});}
     }
@@ -68,7 +88,10 @@ function environment(shared, server) {
     Request:request,Response,URL,URLSearchParams,AbortController,crypto:globalThis.crypto,
     setTimeout,clearTimeout,setInterval:()=>0,confirm:()=>false,console};
   vm.createContext(context);vm.runInContext(script,context);
-  return {fetch:(p,init)=>win.fetch(p,init),sync:async()=>{win.__betterShiftSyncNow();for(let i=0;i<12;i++)await delay();}};
+  return {fetch:(p,init)=>win.fetch(p,init),sync:async()=>{await delay();await win.__betterShiftSyncNow();},
+    review:()=>document.getElementById("bettershift-android-sync").onclick(),
+    click:(label,index)=>action(label,index)(),action,
+    shown:text=>all(document.body).some(el=>el.textContent?.includes(text))};
 }
 const body = data => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
 const put = data => ({...body(data),method:"PUT"});
@@ -114,4 +137,135 @@ test("stale edits remain blocked for review, rather than overwriting another dev
   server.rows.get("s1").updatedAt="v2";server.rows.get("s1").title="Server edit";server.online=true;await app.sync();
   assert.equal(shared.get("account:alice").queue[0].state,"blocked");
   assert.equal(server.rows.get("s1").title,"Server edit");
+});
+
+function twoShifts(){
+  const server=fixture();
+  server.rows.set("s2",{...server.rows.get("s1"),id:"s2",signups:[]});
+  return server;
+}
+test("a conflict isolates its own edits and signups while queued and online writes continue",async()=>{
+  const shared=new Map(),server=twoShifts(),app=environment(shared,server);
+  await prime(app);server.online=false;
+  await app.fetch("/api/shifts/s1",put({title:"First"}));
+  await app.fetch("/api/shifts/s1/signups",body({}));
+  await app.fetch("/api/shifts/s2",put({title:"Independent"}));
+  await app.fetch("/api/shifts/s2",put({title:"Second edit"}));
+  server.rows.get("s1").updatedAt="v9";server.online=true;await app.sync();
+  assert.equal(server.rows.get("s2").title,"Second edit");
+  assert.equal(server.signupPosts,0);
+  assert.deepEqual(shared.get("account:alice").queue.map(x=>x.state),["blocked","pending"]);
+  const live=await app.fetch("/api/shifts/s2",put({title:"Online"}));
+  assert.equal(live.headers.get("X-BetterShift-Offline"),null);
+  assert.equal(server.rows.get("s2").title,"Online");
+  await app.fetch("/api/shifts/s1",put({title:"Dependent"}));
+  await app.sync();
+  assert.equal(server.rows.get("s1").title,"Morning");
+  assert.equal(shared.get("account:alice").queue.length,3);
+});
+
+test("retry checks the reviewed version again and discard keeps other conflicts across restart",async()=>{
+  const shared=new Map(),server=twoShifts();
+  let app=environment(shared,server);
+  await prime(app);server.online=false;
+  for(const id of ["s1","s2"]){
+    await app.fetch("/api/shifts/"+id,put({title:"Local "+id}));
+    server.rows.get(id).updatedAt="v8";
+  }
+  server.rows.get("s2").title="Updated elsewhere";
+  server.online=true;await app.sync();
+  app.review();app.click("Retry");
+  server.rows.get("s1").updatedAt="v9";
+  await app.click("Confirm retry");
+  assert.equal(server.edited,0);
+  assert.equal(shared.get("account:alice").queue[0].reviewVersion,"v9");
+  app.review();app.click("Retry");await app.click("Confirm retry");
+  assert.equal(server.rows.get("s1").title,"Local s1");
+  assert.equal(server.edited,1);
+  server.online=false;
+  await app.fetch("/api/shifts/s1/signups",body({}));
+  app=environment(shared,server);await app.sync();
+  app.review();app.click("Discard");app.click("Cancel");
+  assert.equal(shared.get("account:alice").queue.length,2);
+  app.click("Discard");await app.click("Confirm discard");
+  assert.deepEqual(shared.get("account:alice").queue.map(x=>x.path),["/api/shifts/s1/signups"]);
+  assert.equal(server.rows.get("s2").title,"Updated elsewhere");
+  assert.equal((await (await app.fetch("/api/shifts/s2")).json()).title,"Updated elsewhere");
+  server.online=true;await app.sync();
+  assert.equal(server.signupPosts,1);
+});
+test("rejected create keeps dependents, remaps their IDs and holds later changes to the server ID",async()=>{
+  const shared=new Map(),server=fixture(),app=environment(shared,server);
+  await prime(app);server.online=false;
+  const local=(await (await app.fetch("/api/shifts",body({calendarId:"c1",title:"New"}))).json()).id;
+  await app.fetch("/api/shifts/"+local,put({title:"Revised"}));
+  await app.fetch("/api/shifts/s1/signups",body({}));
+  server.rejectCreate=true;server.online=true;await app.sync();
+  assert.equal(server.signupPosts,1);
+  app.review();app.click("Discard");await app.click("Confirm discard");
+  assert.ok(app.shown("Discard the waiting changes"));
+  assert.equal(shared.get("account:alice").queue.length,2);
+  server.rejectCreate=false;server.rejectEdit=true;
+  app.click("Retry");await app.click("Confirm retry");
+  assert.equal(server.created,1);
+  assert.equal(shared.get("account:alice").queue[0].state,"blocked");
+  await app.fetch("/api/shifts/server-1/signups",body({}));
+  await app.sync();
+  assert.equal(server.signupPosts,1);
+  assert.equal((await (await app.fetch("/api/shifts/server-1")).json()).title,"Revised");
+  server.rejectEdit=false;
+  app.review();app.click("Retry");await app.click("Confirm retry");
+  assert.equal(server.signupPosts,2);
+  assert.equal(server.rows.get("server-1").title,"Revised");
+  assert.equal(shared.get("account:alice").queue.length,0);
+});
+test("a failed save retains the conflict and an old review cannot act after a session switch",async()=>{
+  const shared=new Map(),server=fixture(),app=environment(shared,server);
+  await prime(app);server.online=false;
+  await app.fetch("/api/shifts/s1",{method:"DELETE"});
+  server.rows.get("s1").updatedAt="v2";
+  server.online=true;await app.sync();
+  app.review();app.click("Discard");server.failSave=true;
+  await app.click("Confirm discard");
+  assert.ok(app.shown("Unable to save"));
+  server.failSave=false;app.click("Retry");
+  const stale=app.action("Confirm retry");
+  server.user="bob";await app.sync();
+  assert.ok(!app.shown("Review sync conflicts"));
+  await stale();
+  assert.equal(shared.get("account:alice").queue[0].state,"blocked");
+  assert.equal(shared.get("account:bob").queue.length,0);
+  assert.ok(server.rows.has("s1"));
+});
+
+test("account change during preflight stops the pass before any mutation",async()=>{
+  const shared=new Map(),server=twoShifts(),app=environment(shared,server);
+  await prime(app);server.online=false;
+  await app.fetch("/api/shifts/s1",put({title:"Pending"}));
+  await app.fetch("/api/shifts/s2",{method:"DELETE"});
+  server.online=true;server.switchOnCheck=true;await app.sync();
+  assert.equal(shared.get("active"),"bob");
+  assert.deepEqual(shared.get("account:alice").queue.map(x=>x.state),["pending","pending"]);
+  assert.equal(server.edited,0);
+  assert.ok(server.rows.has("s2"));
+  server.switchOnCheck=false;server.user="alice";await app.sync();
+  assert.equal(server.rows.get("s1").title,"Pending");
+  assert.ok(!server.rows.has("s2"));
+});
+test("an interrupted create stays blocked after restart without stopping independent edits",async()=>{
+  const shared=new Map(),server=fixture();
+  let app=environment(shared,server);
+  await prime(app);server.online=false;
+  const local=(await (await app.fetch("/api/shifts",body({calendarId:"c1",title:"New"}))).json()).id;
+  await app.fetch("/api/shifts/"+local,put({title:"Dependent"}));
+  await app.fetch("/api/shifts/s1",put({title:"Independent"}));
+  shared.get("account:alice").queue[0].state="sending";
+  app=environment(shared,server);await app.sync();server.online=true;await app.sync();
+  assert.equal(server.rows.get("s1").title,"Independent");
+  assert.equal(server.created,0);
+  app.review();app.click("Discard",1);await app.click("Confirm discard");
+  assert.equal(shared.get("account:alice").queue.length,1);
+  app.review();app.click("Discard");await app.click("Confirm discard");
+  assert.equal(shared.get("account:alice").queue.length,0);
+  assert.equal(server.created,0);
 });

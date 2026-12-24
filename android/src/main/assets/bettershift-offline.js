@@ -53,9 +53,7 @@
     account = previous; active = id;
     // The server may have accepted an operation immediately before a crash.
     // Never blindly replay an ambiguous non-idempotent write.
-    for (const op of account.queue) if (op.state === "sending") {
-      op.state = "blocked"; op.reason = "Interrupted upload; verify the server before retrying.";
-    }
+    recoverInterrupted(account);
     await save();
   }).catch(() => { account = null; active = null; });
   const save = async () => { if (account && active) await write("account:" + active, account); };
@@ -91,6 +89,9 @@
     try { return await rawFetch(new Request(input, { signal: controller.signal })); }
     finally { clearTimeout(timer); }
   }
+  const sessionResponse = () => timedFetch(new Request(location.origin + "/api/auth/get-session", {
+    credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }
+  }));
   async function validateSession(force = false) {
     await ready;
     if (sessionCheck) return sessionCheck;
@@ -99,9 +100,7 @@
       if (!physicalOnline()) { setStatus("offline"); return false; }
       let r;
       try {
-        r = await timedFetch(new Request(location.origin + "/api/auth/get-session", {
-          credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }
-        }));
+        r = await sessionResponse();
       } catch (_) { setStatus("offline"); return false; }
       if (!r.ok && r.status !== 401 && r.status !== 403) {
         setStatus([502,503,504].includes(r.status) ? "offline" : "unavailable"); return false;
@@ -109,12 +108,14 @@
       let live = null;
       if (r.ok) { try { live = cleanSession(await r.json()); } catch (_) { setStatus("unavailable"); return false; } }
       await locked(async () => {
+        if (active !== live?.user?.id) closeReview();
         if (!live) {
           // A live server said the session is invalid: never serve its old data.
           active = null; account = null; await write("active", null);
         } else {
           const id = live.user.id;
           const next = id === active && account ? account : await read("account:" + id);
+          if (next && next !== account) recoverInterrupted(next);
           account = next || { session: live, cache: {}, queue: [], ids: {} };
           account.session = live; active = id;
           await save(); await write("active", id);
@@ -139,6 +140,23 @@
     return rows;
   }
   const lookup = id => shiftRows().get(id);
+  const remoteId = id => Object.prototype.hasOwnProperty.call(account?.ids || {}, id) ? account.ids[id] : id;
+  function targetId(path) {
+    const parts = path.match(shiftPath) || path.match(signupPath);
+    return parts ? remoteId(decodeURIComponent(parts[1])) : null;
+  }
+  const shiftOf = op => op.tempId ? remoteId(op.tempId) : targetId(op.path);
+  function mappedPath(path) {
+    const id = targetId(path);
+    return id ? path.replace(/^\/api\/shifts\/[^/]+/, () => "/api/shifts/" + encodeURIComponent(id)) : path;
+  }
+  // Keep IDs stable across resumed queues, including old entries with local paths.
+  function recoverInterrupted(record) {
+    for (const op of record.queue) if (op.state === "sending") {
+      op.state = "blocked";
+      op.reason = "Interrupted upload. Verify the server before retrying.";
+    }
+  }
   function memberFor(id) {
     const self = account?.session?.user;
     if (self?.id === id) return { id, name: self.name, image: self.image };
@@ -153,7 +171,7 @@
   function overlay() {
     const rows = shiftRows();
     for (const op of account?.queue || []) {
-      const path = op.path;
+      const path = mappedPath(op.path);
       const sm = path.match(shiftPath), gm = path.match(signupPath);
       const body = op.body || {};
       if (path === "/api/shifts" && op.method === "POST") {
@@ -196,12 +214,125 @@
     }
     const gm = u.pathname.match(signupPath);
     if (gm) {
-      const row = overlay().get(decodeURIComponent(gm[1]));
+      const row = overlay().get(targetId(u.pathname));
       return row ? row.signups || [] : account.cache[key];
     }
     const sm = u.pathname.match(shiftPath);
-    if (sm && !u.pathname.endsWith("/stats")) return overlay().get(decodeURIComponent(sm[1]));
+    if (sm && !u.pathname.endsWith("/stats")) return overlay().get(targetId(u.pathname));
     return account.cache[key];
+  }
+  let review = null;
+  function closeReview() {
+    review?.remove();
+    review = null;
+  }
+  async function resolveEntry(owner, op, retry) {
+    await locked(async () => {
+      // Recheck after acquiring the lock. A dialog may outlive a session or replay.
+      if (!account || active !== owner || !account.queue.includes(op) ||
+          (retry ? op.state !== "blocked" : op.state === "sending"))
+        throw Error("This change is no longer available. Reopen the review.");
+      if (!retry && op.tempId && account.queue.some(x => x !== op && shiftOf(x) === shiftOf(op)))
+        throw Error("Discard the waiting changes for this new shift first, or retry its creation.");
+      const queue = account.queue;
+      if (retry) {
+        const next = {...op, state:"pending"};
+        // Consent applies only to the version shown. Replay checks again before writing.
+        if (op.reviewVersion) next.baseUpdated = op.reviewVersion;
+        delete next.reviewVersion;
+        delete next.serverTitle;
+        delete next.reason;
+        account.queue = queue.map(x => x === op ? next : x);
+      } else {
+        account.queue = queue.filter(x => x !== op);
+      }
+      try { await save(); }
+      catch (_) {
+        account.queue = queue;
+        throw Error("Unable to save the decision. Your pending changes were kept.");
+      }
+    });
+    closeReview();
+    renderStatus();
+    await replay();
+  }
+  function openReview() {
+    closeReview();
+    const owner = active;
+    const dialog = document.createElement("dialog");
+    review = dialog;
+    dialog.setAttribute("aria-label", "Review sync conflicts");
+    Object.assign(dialog.style, {width:"min(92vw, 28rem)",maxHeight:"80vh",overflow:"auto",
+      margin:"auto",padding:"16px",borderRadius:"14px",border:"1px solid var(--line,#ddd)",
+      color:"var(--fg-strong,#101828)",background:"var(--surface-card,#fff)",font:"inherit",
+      overflowWrap:"anywhere"});
+    const add = (parent, tag, text) => {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      parent.appendChild(element);
+      return element;
+    };
+    function button(parent, label, action) {
+      const el = add(parent,"button",label);
+      el.type = "button";
+      Object.assign(el.style,{border:"1px solid var(--line,#ccc)",padding:"8px 12px",
+        margin:"6px 6px 0 0",borderRadius:"8px",minHeight:"44px",font:"inherit"});
+      el.onclick = action;
+      return el;
+    }
+    add(dialog,"strong","Review sync conflicts");
+    add(dialog,"p","Other shifts can sync. Review each change below.");
+    const held = new Set();
+    for (const op of account.queue) {
+      const id = shiftOf(op);
+      const blocked = op.state === "blocked";
+      if (!blocked && !held.has(id)) continue;
+      held.add(id);
+      const section = add(dialog,"section","");
+      Object.assign(section.style,{borderTop:"1px solid var(--line,#ddd)",padding:"12px 0"});
+      const row = lookup(id);
+      const label = op.tempId ? "Create" : signupPath.test(op.path) ?
+        (op.method === "POST" ? "Sign up" : "Withdraw") : op.method === "PUT" ? "Edit" : "Delete";
+      add(section,"strong",[label,op.body?.title || row?.title || id,op.body?.date || row?.date].filter(Boolean).join(" · "));
+      add(section,"p",blocked ? op.reason : "Waiting for an earlier change to this shift.");
+      if (op.reviewVersion) add(section,"p","Server version " + op.reviewVersion + " · " + op.serverTitle);
+      const details = add(section,"details","");
+      add(details,"summary","Local change");
+      add(details,"code",JSON.stringify(op.body || {}));
+      const actions = add(section,"div","");
+      const choose = () => {
+        actions.replaceChildren();
+        if (blocked) button(actions,"Retry",()=>confirmAction(true));
+        button(actions,"Discard",()=>confirmAction(false));
+      };
+      const confirmAction = retry => {
+        actions.replaceChildren();
+        add(actions,"p",!retry ? "Discard only this local change? Server records will be unchanged." :
+          op.tempId ? "Check the server first. Retrying may create a duplicate shift." :
+          op.reviewVersion ? "Apply your change to the displayed server version? This may overwrite or delete it." :
+          "Retry this change after checking the server?");
+        button(actions,retry ? "Confirm retry" : "Confirm discard",async () => {
+          actions.replaceChildren();
+          try { await resolveEntry(owner,op,retry); }
+          catch (error) {
+            if (review === dialog) {
+              choose();
+              add(actions,"p",error.message).setAttribute("role","alert");
+            }
+          }
+        });
+        button(actions,"Cancel",choose);
+      };
+      choose();
+    }
+    button(dialog,"Close",closeReview);
+    dialog.oncancel = closeReview;
+    document.body.appendChild(dialog);
+    if (dialog.showModal) dialog.showModal();
+    else {
+      dialog.setAttribute("open","");
+      Object.assign(dialog.style,{position:"fixed",inset:"0",zIndex:"2147483647",display:"block"});
+    }
   }
   function setStatus(value) { status = value; renderStatus(); }
   function renderStatus() {
@@ -219,15 +350,9 @@
         right:"10px",zIndex:"2147483647",maxWidth:"85vw",border:"1px solid var(--line,#d0d5dd)",
         background:"var(--surface-card,#fff)",color:"var(--fg-strong,#101828)",borderRadius:"10px",
         padding:"8px 12px",font:"inherit",fontSize:"12px",boxShadow:"0 2px 8px #0002"});
-      bar.onclick = async () => {
-        if (blocked || account?.queue.some(op => op.state === "blocked")) {
-          const blockedOp = account.queue.find(op => op.state === "blocked");
-          if (confirm("Sync needs review: " + blockedOp.reason +
-            "\n\nDiscard ALL pending local changes? Server records will not be deleted. Cancel to keep changes.")) {
-            await locked(async () => { if (account) { account.queue = []; await save(); } });
-            location.reload();
-          }
-        } else { await replay(); renderStatus(); }
+      bar.onclick = () => {
+        if (account?.queue.some(op => op.state === "blocked")) openReview();
+        else void replay();
       };
       document.body.appendChild(bar);
     }
@@ -244,14 +369,15 @@
   }
   async function enqueue(req, u) {
     if (!account || !active) return fail("Sign in online and load this calendar before working offline");
+    const owner = active;
     let body = {};
     if (req.method !== "DELETE") {
       try { body = await req.clone().json(); } catch (_) { return fail("Invalid offline request",400); }
     }
     return locked(async () => {
-      if (!account || !active) return fail("Sign in first");
-      const gm = u.pathname.match(signupPath), sm = u.pathname.match(shiftPath);
-      const id = gm ? decodeURIComponent(gm[1]) : sm ? decodeURIComponent(sm[1]) : null;
+      if (!account || owner !== active) return fail("Account changed. Reload before editing.",409);
+      const gm = u.pathname.match(signupPath);
+      const id = targetId(u.pathname);
       const row = id ? overlay().get(id) : null;
       if (id && !row) return fail("This shift is not cached",404);
       if (row?.syncedFromExternal || row?.externalSyncId) return fail("Imported shifts are read-only",403);
@@ -275,7 +401,7 @@
           return fail("Write access required",403);
       }
       const tempId = u.pathname === "/api/shifts" ? makeId() : null;
-      const operation = { id:makeId(),method:req.method,path:u.pathname,body,tempId,
+      const operation = { id:makeId(),method:req.method,path:mappedPath(u.pathname),body,tempId,
         at:new Date().toISOString(),baseUpdated:id ? lookup(id)?.updatedAt || null : null,state:"pending" };
       account.queue.push(operation);
       try { await save(); } catch (_) { account.queue.pop(); return fail("Offline storage full; change was not saved",507); }
@@ -293,14 +419,34 @@
     replaying = true;
     try {
       if (!await validateSession(true) || !account) return;
+      let sessionChanged = false;
       await locked(async () => {
         if (!account || !active) return;
-        while (account.queue.length) {
-          const op = account.queue[0];
-          if (op.state !== "pending") break;
-          let p = op.path;
-          for (const [local,remote] of Object.entries(account.ids || {}))
-            p = p.replace("/"+local, "/"+encodeURIComponent(remote));
+        // The queue is locked for the pass. A blocked predecessor holds only
+        // operations on its shift, including signups and temporary ID aliases.
+        const held = new Set();
+        for (const op of [...account.queue]) {
+          const key = shiftOf(op);
+          if (op.state !== "pending" || held.has(key)) {
+            held.add(key);
+            continue;
+          }
+          const block = async reason => {
+            held.add(key);
+            op.state = "blocked";
+            op.reason = reason;
+            await save();
+          };
+          const finish = async () => {
+            const index = account.queue.indexOf(op);
+            account.queue.splice(index, 1);
+            try { await save(); }
+            catch (error) {
+              account.queue.splice(index, 0, op);
+              throw error;
+            }
+          };
+          const p = mappedPath(op.path);
           const gm = p.match(signupPath), sm = p.match(shiftPath);
           try {
             if (gm) {
@@ -308,42 +454,69 @@
               const check = await timedFetch(new Request(location.origin+listPath,{credentials:"same-origin",cache:"no-store"}));
               if (!check.ok) throw Error("Signup check HTTP " + check.status);
               const members = await check.json();
+              if (!Array.isArray(members)) throw Error("Invalid signup response");
               const target = op.method === "POST" ? op.body.userId || active : decodeURIComponent(gm[2] || "");
               const exists = members.some(m => m.id === target);
-              if (exists === (op.method === "POST")) { account.queue.shift(); await save(); continue; }
+              if (exists === (op.method === "POST")) { await finish(); continue; }
             } else if (sm) {
               const check = await timedFetch(new Request(location.origin+p,{credentials:"same-origin",cache:"no-store"}));
-              if (check.status === 404 && op.method === "DELETE") { account.queue.shift(); await save(); continue; }
+              if (check.status === 404 && op.method === "DELETE") { await finish(); continue; }
               if (!check.ok) throw Error("Shift check HTTP " + check.status);
               const remote = await check.json();
-              if (!op.baseUpdated || String(remote.updatedAt) !== String(op.baseUpdated))
-                throw Error("Shift was changed on the server; review the local edit");
+              if (!remote?.updatedAt) throw Error("Missing server shift version");
+              if (!op.baseUpdated || String(remote.updatedAt) !== String(op.baseUpdated)) {
+                // Discard should reveal the reviewed server data even offline.
+                for (const [cacheKey, rows] of Object.entries(account.cache)) {
+                  if (!cacheKey.startsWith("/api/shifts?") || !Array.isArray(rows)) continue;
+                  const index = rows.findIndex(row => row.id === key);
+                  if (index >= 0) rows[index] = {...rows[index], ...remote, id:key};
+                }
+                op.reviewVersion = remote.updatedAt;
+                op.serverTitle = String(remote.title || "");
+                throw Error("Shift changed on the server. Review before applying your change.");
+              }
             }
           } catch (e) {
             if (e.name === "TypeError" || e.name === "AbortError") { setStatus("offline"); break; }
-            op.state = "blocked"; op.reason = String(e.message); await save(); break;
+            await block(String(e.message)); continue;
           }
+          // Do not call validateSession under the queue lock. A long pass can
+          // outlive its cookie, so check identity again after each preflight.
+          try {
+            const session = await sessionResponse();
+            if (!session.ok || (await session.json())?.user?.id !== active) {
+              sessionChanged = true;
+              closeReview();
+              setStatus("signin");
+              break;
+            }
+          } catch (_) { setStatus("offline"); break; }
           op.state = "sending";
-          await save(); // durable before transmission
+          try { await save(); } // durable before transmission
+          catch (_) {
+            op.state = "pending";
+            setStatus("unavailable");
+            break;
+          }
           try {
             const options = {method:op.method,credentials:"same-origin",headers:{"Content-Type":"application/json"}};
             if (op.method !== "DELETE") options.body = JSON.stringify(op.body);
             const result = await timedFetch(new Request(location.origin+p,options),20000);
             if (!result.ok) {
-              op.state = "blocked"; op.reason = "Server rejected change (HTTP "+result.status+")";
-              try { op.reason += ": "+(await result.json()).error; } catch (_) {}
-              await save(); break;
+              let reason = "Server rejected change (HTTP "+result.status+")";
+              try { reason += ": "+(await result.json()).error; } catch (_) {}
+              await block(reason); continue;
             }
             const response = await result.json().catch(()=>null);
             if (op.tempId) {
-              if (!response?.id) { op.state="blocked";op.reason="Create reply has no shift ID; verify server.";await save();break; }
+              if (!response?.id) { await block("Create reply has no shift ID. Verify server."); continue; }
               account.ids[op.tempId] = response.id;
             }
             // Keep subsequent edits of this same shift tied to its new version.
             if (response?.id && response?.updatedAt) {
               const oldId = op.tempId || (sm ? decodeURIComponent(sm[1]) : response.id);
-              for (const next of account.queue.slice(1)) {
-                if (next.path === "/api/shifts/"+oldId || next.path === "/api/shifts/"+response.id)
+              for (const next of account.queue.slice(account.queue.indexOf(op) + 1)) {
+                if (next.path.match(shiftPath) && shiftOf(next) === remoteId(oldId))
                   next.baseUpdated = response.updatedAt;
               }
             }
@@ -351,6 +524,22 @@
             const id = gm ? decodeURIComponent(gm[1]) : sm ? decodeURIComponent(sm[1]) : response?.id;
             const previous = id ? lookup(id) : null;
             const calId = op.body.calendarId || response?.calendarId || previous?.calendarId;
+            // Keep an acknowledged shift visible if refreshing the list fails.
+            if (id && !gm) {
+              for (const [cacheKey, rows] of Object.entries(account.cache)) {
+                if (!cacheKey.startsWith("/api/shifts?") || !Array.isArray(rows)) continue;
+                const params = new URL(cacheKey,location.origin).searchParams;
+                if (params.has("date")) continue;
+                const index = rows.findIndex(row => row.id === id);
+                if (op.method === "DELETE") {
+                  if (index >= 0) rows.splice(index,1);
+                } else if (response?.id && params.get("calendarId") === calId) {
+                  const updated = {...previous,...op.body,...response};
+                  if (index >= 0) rows[index] = updated;
+                  else rows.push(updated);
+                }
+              }
+            }
             if (calId) {
               const u = new URL("/api/shifts?calendarId="+encodeURIComponent(calId),location.origin);
               try {
@@ -358,7 +547,7 @@
                 if (fresh.ok) account.cache[keyFor(u)] = await fresh.json();
               } catch (_) {}
             }
-            account.queue.shift(); await save();
+            await finish();
           } catch (e) {
             // A lost reply may mean the write actually succeeded. Signups can
             // be verified idempotently; other writes need explicit review.
@@ -368,6 +557,7 @@
           }
         }
       });
+      if (sessionChanged) await validateSession(true);
     } finally { replaying = false; renderStatus(); }
   }
 
@@ -389,7 +579,7 @@
       if (result.ok && /sign-out|delete-account/.test(u.pathname)) {
         await locked(async () => {
           if (active) await write("account:"+active, null);
-          account=null; active=null; await write("active",null); setStatus("signin");
+          closeReview(); account=null; active=null; await write("active",null); setStatus("signin");
         });
       }
       if (result.ok && /sign-in|sign-up/.test(u.pathname)) await validateSession(true);
@@ -426,19 +616,32 @@
     if (allowedWrite(u.pathname,req.method)) {
       // Do not try an online mutation and then silently queue it if its reply is
       // lost. Probe first; only known-disconnected requests are queued.
+      const owner = active;
       const connected = await validateSession(true);
+      if (owner && active !== owner) return fail("Account changed. Reload before editing.",409);
       if (!connected && status === "offline") return enqueue(req,u);
       if (!connected && status === "signin") return rawFetch(req); // Preserve original online guest/auth-disabled behavior.
       if (!connected) return fail("Sign in or reconnect to the server");
-      if (account?.queue.length) {
+      const target = targetId(u.pathname);
+      if (target && account?.queue.some(op => shiftOf(op) === target)) {
         const queued = await enqueue(req,u);
         void replay(); return queued;
+      }
+      // Unrelated writes retain the server's real response and permission checks.
+      const path = mappedPath(u.pathname);
+      if (path !== u.pathname) {
+        const url = new URL(req.url);
+        url.pathname = path;
+        const body = req.body ? await req.arrayBuffer() : undefined;
+        if (active !== owner) return fail("Account changed. Reload before editing.",409);
+        return rawFetch(new Request(url, {method:req.method, headers:req.headers,
+          credentials:req.credentials, signal:req.signal, body}));
       }
       return rawFetch(req);
     }
     return rawFetch(req);
   };
-  window.__betterShiftSyncNow = () => void replay();
+  window.__betterShiftSyncNow = replay;
   ready.then(() => { renderStatus(); void replay(); });
   window.addEventListener("online", () => void replay());
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void replay(); });

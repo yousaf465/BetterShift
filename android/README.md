@@ -13,6 +13,14 @@ The app opens the **actual BetterShift web dashboard** from your configured self
 
 There is no new server endpoint or Docker image requirement for this transport: it uses the existing scheduler and Better Auth session endpoints. An older instance must already expose the API capabilities that a specific action needs. Exact online UI always follows the version installed on that server.
 
+## Review a sync conflict
+
+Tap the sync status chip to review a blocked change. Changes to other shifts continue syncing. Edits, signups and deletions for the same shift wait in order, including changes made before a new shift received its server ID.
+
+- Expand **Local change** and compare it with the server. **Retry** asks for confirmation. A stale edit or deletion is checked against the version shown, so a later change requires another review. For interrupted creations, check the server first to avoid duplicates.
+- **Discard** asks for confirmation and removes only the selected local operation. Waiting changes remain queued. To abandon a new shift that has waiting changes, discard those changes individually before discarding its creation.
+- Sync checks the active session before sending each queued write. If the account changes, return to the original account to resume. Refresh the dashboard to see the latest result.
+
 ## Offline scope and safeguards
 
 - The native resource cache stores the root dashboard HTML and same-origin Next.js static assets, including official styles and icons. It does not cache redirects, login pages, admin pages, or arbitrary private API responses.
