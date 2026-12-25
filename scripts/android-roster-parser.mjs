@@ -1,27 +1,148 @@
-const defaults={"Morning":["08:00","15:00"],"Evening":["15:00","21:00"],"Night":["21:00","08:00"],"Extended day":["","20:00"],"Radiology USG":["15:00","21:00"],"Radiology day":["08:00","20:00"],"Radiology night":["21:00","08:00"],"External CT/MRI calls":["",""],"Assistant resident":["",""],"Senior resident":["",""],"Consultant on call":["",""]};
-const months="jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-const norm=s=>s.normalize("NFKC").trim().replace(/^dr(?:\.\s*|\s+)/i,"").toLowerCase().replace(/[^\p{L}\p{M}]/gu,"");
-const match=(s,names)=>s.split(/\s*(?:\+|,|;|\bDr\.?\s+)/i).some(v=>Boolean(norm(v))&&names.includes(norm(v)));
-function parse(words,year,month,names){
- const rows=[],out=[];const heights=words.map(w=>w.h).sort((a,b)=>a-b),tol=Math.max(3,(heights[Math.floor(heights.length/2)]||12)*.65);
- for(const w of [...words].sort((a,b)=>a.y-b.y)){let r=rows.find(r=>Math.abs(r.y-w.y)<tol);if(!r){r={y:w.y,words:[]};rows.push(r)}r.words.push(w)}
- let cols=[],date=null,previousMonth=month,rad=false;
- const emit=(type,source)=>{if(!date||!match(source,names))return;const times=defaults[type]||["",""];out.push({date,type,start:times[0],end:times[1],source})};
- for(const r of rows){const ws=r.words.sort((a,b)=>a.x-b.x),line=ws.map(w=>w.text).join(" "),low=line.toLowerCase();
- if(/morning/.test(low)&&/evening/.test(low)&&/night/.test(low)){rad=false;cols=["morning","evening","night"].map(k=>ws.find(w=>norm(w.text)===k)?.x);const m=months.indexOf(norm(ws[0].text).slice(0,3))+1;if(m){if(m<previousMonth)year++;month=m;previousMonth=m}continue}
- if(/radiology/.test(low))rad=true;
- if(/usg|external|ct\/mri|consultant/.test(low)&&!/^\d/.test(line)&&/resident|duty|calls/.test(low)){rad=true;for(const w of ws){const k=norm(w.text);if(k==="usg")cols[0]=w.x;if(k==="external"||k==="calls")cols[1]=w.x;if(k==="night")cols[2]=w.x;if(k==="assistant")cols[3]=w.x;if(k==="consultant")cols[4]=w.x}continue}
- const d=line.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/)||line.match(/^(\d{1,2})\s+(?:mon|tue|wed|thu|fri|sat|sun)/i);
- if(d){const yy=d[3]?(+d[3]<100?2000+ +d[3]:+d[3]):year,mm=d[2]?+d[2]:month,dd=+d[1];const dt=new Date(Date.UTC(yy,mm-1,dd));date=dt.getUTCDate()===dd&&dt.getUTCMonth()===mm-1?dt.toISOString().slice(0,10):null}
- if(!date)continue;
- if(rad&&/\((?:day|night|senior resident|assistant resident)\)/i.test(line)){for(const m of line.matchAll(/Dr\.?\s+([^()]+?)\s*\((day|night|senior resident|assistant resident)\)/gi)){emit({"day":"Radiology day","night":"Radiology night","senior resident":"Senior resident","assistant resident":"Assistant resident"}[m[2].toLowerCase()],m[1])}continue}
- if(cols.length<3||cols.slice(0,3).some(x=>!Number.isFinite(x)))continue;
- const cells=cols.map(()=>[]);for(const w of ws){let i=cols.findIndex((x,j)=>j===cols.length-1||w.x<(x+cols[j+1])/2);if(i>=0&&w.x>=cols[0]-(cols[1]-cols[0])/2)cells[i].push(w.text)}
- const c=cells.map(a=>a.join(" "));
- if(rad){["Radiology USG","External CT/MRI calls","Radiology night","Assistant resident","Consultant on call"].forEach((t,i)=>emit(t,c[i]||""))}
- else {emit(/cont.*2000/i.test(c[1])?"Extended day":"Morning",c[0]);emit("Evening",c[1]);emit("Night",c[2])}
- }
- return out.filter((r,i,a)=>a.findIndex(x=>x.date===r.date&&x.type===r.type)===i)
+const column = (label, start="", end="", type=label, role="") => ({label,type,start,end,role});
+export function preset(kind) {
+  if (kind === "medical") return [
+    column("Morning","08:00","15:00","Morning","morning"),
+    column("Evening","15:00","21:00","Evening","evening"),
+    column("Night","21:00","08:00"),
+    column("Extended day","","20:00","Extended day","extended")
+  ];
+  if (kind === "radiology") return [
+    column("USG","15:00","21:00","Radiology USG"),
+    column("External, CT/MRI, External CT/MRI calls","","","External CT/MRI calls"),
+    column("Day, Day duty","08:00","20:00","Radiology day"),
+    column("Night, Night duty","21:00","08:00","Radiology night"),
+    column("Assistant, Assistant resident","","","Assistant resident"),
+    column("Senior resident"),column("Consultant, Consultant on call","","","Consultant on call")
+  ];
+  return [column("Morning"),column("Evening"),column("Night")];
 }
 
-export { parse, norm };
+export const norm = s => s.normalize("NFKC").trim().replace(/^dr(?:\.\s*|\s+)/i,"")
+  .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu,"");
+const matches = (s,names) => s.split(/\s*(?:\+|,|;|\bDr\.?\s+)/i)
+  .some(v => norm(v) && names.includes(norm(v)));
+const key = s => s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
+const labels = c => c.label.split(",").map(key).filter(Boolean);
+const clock = s => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
+export function validLayout(columns) {
+  if (!Array.isArray(columns) || !columns.length) return false;
+  const used = new Set();
+  return columns.every(c => {
+    if (!c || !["type","label","start","end"].every(k=>typeof c[k]==="string") ||
+        !c.type.trim() || !labels(c).length || (c.start && !clock(c.start)) ||
+        (c.end && !clock(c.end)) || (c.start && c.start===c.end)) return false;
+    for (const label of labels(c)) {
+      if (used.has(label)) return false;
+      used.add(label);
+    }
+    return true;
+  });
+}
+function validDate(date) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date)) return false;
+  const d = new Date(date+"T00:00:00Z");
+  return Number.isFinite(+d) && d.toISOString().slice(0,10) === date;
+}
+export const readyToImport = d => validDate(d.date) && !!d.type.trim() &&
+  clock(d.start) && clock(d.end) && d.start!==d.end;
+
+// Use the same identity for extracted rows, existing calendar data and this batch.
+function dutyKey(d) {
+  return JSON.stringify([String(d.date).slice(0,10),key(d.type),d.start,d.end]);
+}
+export function duplicate(existing, duty, calendar) {
+  return existing.some(s => (!s.calendarId || s.calendarId === calendar) && !s.isAllDay &&
+    dutyKey({date:s.calendarDay || s.date,type:s.title || "",start:s.startTime,end:s.endTime}) === dutyKey(duty));
+}
+
+function rowsOf(words) {
+  const heights = words.map(w=>w.h).sort((a,b)=>a-b);
+  const tolerance = Math.max(3,(heights[Math.floor(heights.length/2)] || 12)*0.65);
+  const rows = [];
+  for (const word of [...words].sort((a,b)=>a.y-b.y)) {
+    const row = rows.at(-1);
+    if (row && word.y-row[0].y<tolerance) row.push(word);
+    else rows.push([word]);
+  }
+  return rows.map(row=>row.sort((a,b)=>a.x-b.x));
+}
+
+// Prefer complete multi-word labels. Each anchor belongs to the printed
+// column, independent of the order in which the mappings were configured.
+function anchors(row, mappings) {
+  const found = [];
+  for (let i=0;i<row.length;i++) {
+    let best;
+    let phrase = "";
+    for (let j=i;j<row.length;j++) {
+      phrase += (j===i ? "" : " ")+key(row[j].text);
+      if (mappings.has(phrase)) best = {column:mappings.get(phrase),x:(row[i].x+row[j].x)/2,first:i,last:j};
+      if (![...mappings.keys()].some(label=>label.startsWith(phrase+" "))) break;
+    }
+    if (best) {
+      found.push(best);
+      i=best.last;
+    }
+  }
+  return found;
+}
+
+const months = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+export function parse(words,year,month,names,columns=preset("medical")) {
+  if (!validLayout(columns) || !names.some(Boolean)) return [];
+  const mappings = new Map(columns.flatMap(c=>labels(c).map(label=>[label,c])));
+  const result = new Map();
+  let header=[], date="", left=-Infinity;
+  function emit(c,source) {
+    if (!c || !date || !matches(source,names)) return;
+    const duty = {date,type:c.type.trim(),start:c.start,end:c.end,source};
+    result.set(dutyKey(duty),duty);
+  }
+  for (const row of rowsOf(words)) {
+    const line = row.map(w=>w.text).join(" ");
+    const full = line.match(/^(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4}|\d{2})\b/);
+    const iso = line.match(/^(\d{4})-(\d\d)-(\d\d)\b/);
+    const day = line.match(/^(\d{1,2})(?=\s|$)/);
+    if (full || iso || day) {
+      const yy = iso ? +iso[1] : full ? +full[3]+(full[3].length===2 ? 2000 : 0) : year;
+      const mm = iso ? +iso[2] : full ? +full[2] : month;
+      const dd = +(iso?.[3] ?? full?.[1] ?? day[1]);
+      date = [yy,String(mm).padStart(2,"0"),String(dd).padStart(2,"0")].join("-");
+      if (!validDate(date)) date="";
+    } else if (!line.includes("(")) {
+      const next = anchors(row,mappings);
+      if (next.length) {
+        header=next;
+        date="";
+        const first=header[0].x;
+        const previous = row[header[0].first-1];
+        left = previous ? (previous.x+first)/2 : first-(header[1]?.x-first || row[0].h*6)/2;
+        const m=months.indexOf(key(row[0].text).slice(0,3))+1;
+        if (m && previous) {
+          if (m<month) year++;
+          month=m;
+        }
+        continue;
+      }
+    }
+    if (!date) continue;
+    // Labelled roles can appear on a continuation line in radiology rosters.
+    const roles = [...line.matchAll(/\bDr\.?\s+([^()]+?)\s*\(([^()]+)\)/gi)];
+    if (roles.length) {
+      for (const [,name,role] of roles) emit(mappings.get(key(role)),name);
+      continue;
+    }
+    if (!header.length) continue;
+    const cells=header.map(()=>[]);
+    for (const w of row) {
+      if (w.x<left || (w===row[0] && (full || iso || day))) continue;
+      const index=header.findIndex((c,i)=>!header[i+1] || w.x<(c.x+header[i+1].x)/2);
+      cells[index].push(w.text);
+    }
+    const text=cells.map(cell=>cell.join(" "));
+    const extended=columns.find(c=>c.role==="extended");
+    const continuation=header.some((c,i)=>c.column.role==="evening" && /cont.*20:?00/i.test(text[i]));
+    header.forEach(({column:c},i)=>emit(extended && continuation && c.role==="morning" ? extended : c,text[i]));
+  }
+  return [...result.values()];
+}

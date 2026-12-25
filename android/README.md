@@ -36,7 +36,19 @@ Tap the sync status chip to review a blocked change. Changes to other shifts con
 
 ## Scan a duty roster
 
-Open the scanner in the dashboard header. Enter your name as printed on the roster and separate alternative spellings with commas. Select the month, year, destination calendar and image. ML Kit reads the image on the device. Review each suggested duty, fill in missing times and confirm the import. Earlier end times indicate overnight shifts. Offline changes sync when the app reconnects.
+In the dashboard scanner, enter the name printed on the roster and separate alternate spellings with commas. Select the year, month and destination calendar. Choose a starting layout.
+
+| Layout | Suggested hours |
+| --- | --- |
+| General | Morning, Evening and Night with blank times |
+| Medical | Morning 08:00–15:00, Evening 15:00–21:00, Night 21:00–08:00 and Extended day ending at 20:00 |
+| Radiology | USG 15:00–21:00, Day 08:00–20:00 and Night 21:00–08:00. External CT/MRI calls have blank times. |
+
+Use **Edit columns and times** to add or remove mappings. Enter each printed heading, optional comma-separated alternatives, the calendar duty name and suggested hours. **Save layout** replaces one saved layout on this device for this server. The scanner saves only the mappings, so leave staff names out of the settings. Anyone using that WebView profile on the same server can access the saved layout.
+
+ML Kit reads the image locally. The parser expects a line of horizontal headings with dates to the left, followed by names in the corresponding columns. Use day-first numeric dates, ISO dates or day numbers with the selected month and year. Map every duty heading and check the results against the scan. Missing headings, skew and wrapped text can affect column assignment. **Re-extract** applies new settings to the current scan and replaces manual edits.
+
+Complete both times for each selected duty or deselect it. Earlier end times indicate overnight shifts. Review and confirm the import. In the selected calendar, the scanner skips timed duties with matching date, start, end and title (ignoring case and extra spaces). Different titles at identical hours are retained. Offline changes sync on reconnect.
 
 ## Updates and builds
 

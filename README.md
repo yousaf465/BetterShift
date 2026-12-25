@@ -12,6 +12,6 @@ See [offline behavior](android/README.md) and [manual signing](android/SIGNING.m
 
 - [x] Separate Android source and restrict workflow permissions. Manual signed artifacts only.
 - [x] Isolate sync conflicts by shift and allow individual retry or discard. Verified with mocked transport tests on December 24, 2026.
-- [ ] Support configurable rosters and distinguish simultaneous duties.
+- [x] Edit and save OCR column mappings, require missing times and preserve simultaneous duties. Tested with synthetic rosters on December 25, 2026.
 - [ ] Remove legacy native migration code and translate interface strings.
 - [ ] Check builds, server integration and device behavior. Record actual test coverage and remaining gaps.
