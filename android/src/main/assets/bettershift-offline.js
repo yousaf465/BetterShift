@@ -4,6 +4,7 @@
   "use strict";
   if (window.top !== window || window.__betterShiftOffline) return;
   window.__betterShiftOffline = true;
+  const t = window.__betterShiftText;
   const rawFetch = window.fetch.bind(window);
   const onlineGetter = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine")?.get;
   const physicalOnline = () => onlineGetter ? onlineGetter.call(navigator) : true;
@@ -36,7 +37,7 @@
       const tx = d.transaction("records", "readwrite");
       tx.objectStore("records").put(value, key);
       tx.oncomplete = () => resolve();
-      tx.onabort = tx.onerror = () => reject(tx.error || Error("Offline storage failed"));
+      tx.onabort = tx.onerror = () => reject(tx.error || Error(t("saveFailed")));
     });
   }
   let serial = Promise.resolve();
@@ -154,7 +155,7 @@
   function recoverInterrupted(record) {
     for (const op of record.queue) if (op.state === "sending") {
       op.state = "blocked";
-      op.reason = "Interrupted upload. Verify the server before retrying.";
+      op.reason = t("lost");
     }
   }
   function memberFor(id) {
@@ -231,9 +232,9 @@
       // Recheck after acquiring the lock. A dialog may outlive a session or replay.
       if (!account || active !== owner || !account.queue.includes(op) ||
           (retry ? op.state !== "blocked" : op.state === "sending"))
-        throw Error("This change is no longer available. Reopen the review.");
+        throw Error(t("account"));
       if (!retry && op.tempId && account.queue.some(x => x !== op && shiftOf(x) === shiftOf(op)))
-        throw Error("Discard the waiting changes for this new shift first, or retry its creation.");
+        throw Error(t("dependent"));
       const queue = account.queue;
       if (retry) {
         const next = {...op, state:"pending"};
@@ -249,7 +250,7 @@
       try { await save(); }
       catch (_) {
         account.queue = queue;
-        throw Error("Unable to save the decision. Your pending changes were kept.");
+        throw Error(t("saveFailed"));
       }
     });
     closeReview();
@@ -261,7 +262,7 @@
     const owner = active;
     const dialog = document.createElement("dialog");
     review = dialog;
-    dialog.setAttribute("aria-label", "Review sync conflicts");
+    dialog.setAttribute("aria-label", t("conflicts"));
     Object.assign(dialog.style, {width:"min(92vw, 28rem)",maxHeight:"80vh",overflow:"auto",
       margin:"auto",padding:"16px",borderRadius:"14px",border:"1px solid var(--line,#ddd)",
       color:"var(--fg-strong,#101828)",background:"var(--surface-card,#fff)",font:"inherit",
@@ -280,8 +281,8 @@
       el.onclick = action;
       return el;
     }
-    add(dialog,"strong","Review sync conflicts");
-    add(dialog,"p","Other shifts can sync. Review each change below.");
+    add(dialog,"strong",t("conflicts"));
+    add(dialog,"p",t("other"));
     const held = new Set();
     for (const op of account.queue) {
       const id = shiftOf(op);
@@ -291,27 +292,27 @@
       const section = add(dialog,"section","");
       Object.assign(section.style,{borderTop:"1px solid var(--line,#ddd)",padding:"12px 0"});
       const row = lookup(id);
-      const label = op.tempId ? "Create" : signupPath.test(op.path) ?
-        (op.method === "POST" ? "Sign up" : "Withdraw") : op.method === "PUT" ? "Edit" : "Delete";
+      const label = op.tempId ? t("create") : signupPath.test(op.path) ?
+        (op.method === "POST" ? t("signup") : t("withdraw")) : op.method === "PUT" ? t("edit") : t("delete");
       add(section,"strong",[label,op.body?.title || row?.title || id,op.body?.date || row?.date].filter(Boolean).join(" · "));
-      add(section,"p",blocked ? op.reason : "Waiting for an earlier change to this shift.");
-      if (op.reviewVersion) add(section,"p","Server version " + op.reviewVersion + " · " + op.serverTitle);
+      add(section,"p",blocked ? op.reason : t("waiting"));
+      if (op.reviewVersion) add(section,"p",t("version")+" " + op.reviewVersion + " · " + op.serverTitle);
       const details = add(section,"details","");
-      add(details,"summary","Local change");
+      add(details,"summary",t("local"));
       add(details,"code",JSON.stringify(op.body || {}));
       const actions = add(section,"div","");
       const choose = () => {
         actions.replaceChildren();
-        if (blocked) button(actions,"Retry",()=>confirmAction(true));
-        button(actions,"Discard",()=>confirmAction(false));
+        if (blocked) button(actions,t("retry"),()=>confirmAction(true));
+        button(actions,t("discard"),()=>confirmAction(false));
       };
       const confirmAction = retry => {
         actions.replaceChildren();
-        add(actions,"p",!retry ? "Discard only this local change? Server records will be unchanged." :
-          op.tempId ? "Check the server first. Retrying may create a duplicate shift." :
-          op.reviewVersion ? "Apply your change to the displayed server version? This may overwrite or delete it." :
-          "Retry this change after checking the server?");
-        button(actions,retry ? "Confirm retry" : "Confirm discard",async () => {
+        add(actions,"p",!retry ? t("discardAsk") :
+          op.tempId ? t("duplicateWarn") :
+          op.reviewVersion ? t("replaceWarn") :
+          t("retryAsk"));
+        button(actions,retry ? t("retryConfirm") : t("discardConfirm"),async () => {
           actions.replaceChildren();
           try { await resolveEntry(owner,op,retry); }
           catch (error) {
@@ -321,11 +322,11 @@
             }
           }
         });
-        button(actions,"Cancel",choose);
+        button(actions,t("cancel"),choose);
       };
       choose();
     }
-    button(dialog,"Close",closeReview);
+    button(dialog,t("close"),closeReview);
     dialog.oncancel = closeReview;
     document.body.appendChild(dialog);
     if (dialog.showModal) dialog.showModal();
@@ -344,7 +345,7 @@
     if (!bar) {
       bar = document.createElement("button");
       bar.id = "bettershift-android-sync"; bar.type = "button";
-      bar.setAttribute("aria-label", "Android offline synchronization status");
+      bar.setAttribute("aria-label", t("sync"));
       // Use the original theme variables rather than native Android controls.
       Object.assign(bar.style, {position:"fixed",bottom:"max(70px, env(safe-area-inset-bottom))",
         right:"10px",zIndex:"2147483647",maxWidth:"85vw",border:"1px solid var(--line,#d0d5dd)",
@@ -356,11 +357,11 @@
       };
       document.body.appendChild(bar);
     }
-    bar.textContent = blocked ? blocked + " sync conflict(s) · review" :
-      status === "signin" ? "Sign in to enable offline sync" :
-      status === "online" ? queue.length + " changes pending · sync" :
-      status === "connecting" ? "Preparing offline access…" :
-      "Offline / server unavailable" + (queue.length ? " · " + queue.length + " pending" : " · cached data");
+    bar.textContent = blocked ? t("conflicts")+" ("+blocked+")" :
+      status === "signin" ? t("signin") :
+      status === "online" ? t("pending")+" ("+queue.length+") · "+t("sync") :
+      status === "connecting" ? t("preparing") :
+      t("offline")+" · "+(queue.length ? t("pending")+" ("+queue.length+")" : t("cached"));
   }
   document.addEventListener("DOMContentLoaded", renderStatus);
   function makeId() {
@@ -368,43 +369,43 @@
     return "offline-" + [...bytes].map(x => x.toString(16).padStart(2,"0")).join("");
   }
   async function enqueue(req, u) {
-    if (!account || !active) return fail("Sign in online and load this calendar before working offline");
+    if (!account || !active) return fail(t("offlineHint"));
     const owner = active;
     let body = {};
     if (req.method !== "DELETE") {
-      try { body = await req.clone().json(); } catch (_) { return fail("Invalid offline request",400); }
+      try { body = await req.clone().json(); } catch (_) { return fail(t("invalid"),400); }
     }
     return locked(async () => {
-      if (!account || owner !== active) return fail("Account changed. Reload before editing.",409);
+      if (!account || owner !== active) return fail(t("account"),409);
       const gm = u.pathname.match(signupPath);
       const id = targetId(u.pathname);
       const row = id ? overlay().get(id) : null;
-      if (id && !row) return fail("This shift is not cached",404);
-      if (row?.syncedFromExternal || row?.externalSyncId) return fail("Imported shifts are read-only",403);
+      if (id && !row) return fail(t("offlineHint"),404);
+      if (row?.syncedFromExternal || row?.externalSyncId) return fail(t("readOnly"),403);
       const calId = row?.calendarId || body.calendarId;
       const cal = (account.cache["/api/calendars"] || []).find(c => c.id === calId);
       if (!cal || !cached(new URL("/api/shifts?calendarId=" + encodeURIComponent(calId),location.origin)))
-        return fail("Load the calendar online before editing it offline");
+        return fail(t("offlineHint"));
       const can = cap => cal.ownerId === active || (cal.capabilities || []).includes(cap);
       if (gm) {
         const target = req.method === "POST" ? body.userId || active : decodeURIComponent(gm[2] || "");
         if (!target || cal.signupsEnabled === false || !can(target === active ? "signUpSelf" : "signUpOthers"))
-          return fail("Signup permission is not cached",403);
+          return fail(t("readOnly"),403);
         if (req.method === "POST" && row.signupCapacity != null &&
           (row.signups || []).length >= row.signupCapacity &&
-          !(row.signups || []).some(m => m.id === target)) return fail("Shift signup capacity reached",409);
+          !(row.signups || []).some(m => m.id === target)) return fail(t("full"),409);
       } else if (req.method === "POST") {
-        if (!can("createShift") && !(body.presetId && can("stampPreset"))) return fail("Write access required",403);
+        if (!can("createShift") && !(body.presetId && can("stampPreset"))) return fail(t("readOnly"),403);
       } else {
         const verb = req.method === "PUT" ? "edit" : "delete";
         if (!can(verb + "AnyShift") && !(can(verb + "OwnShift") && (!row.createdBy || row.createdBy === active)))
-          return fail("Write access required",403);
+          return fail(t("readOnly"),403);
       }
       const tempId = u.pathname === "/api/shifts" ? makeId() : null;
       const operation = { id:makeId(),method:req.method,path:mappedPath(u.pathname),body,tempId,
         at:new Date().toISOString(),baseUpdated:id ? lookup(id)?.updatedAt || null : null,state:"pending" };
       account.queue.push(operation);
-      try { await save(); } catch (_) { account.queue.pop(); return fail("Offline storage full; change was not saved",507); }
+      try { await save(); } catch (_) { account.queue.pop(); return fail(t("saveFailed"),507); }
       renderStatus();
       if (gm) return req.method === "DELETE" ? json({success:true}) : json(overlay().get(id).signups,201);
       if (req.method === "DELETE") return json({success:true});
@@ -452,18 +453,18 @@
             if (gm) {
               const listPath = "/api/shifts/" + gm[1] + "/signups";
               const check = await timedFetch(new Request(location.origin+listPath,{credentials:"same-origin",cache:"no-store"}));
-              if (!check.ok) throw Error("Signup check HTTP " + check.status);
+              if (!check.ok) throw Error(t("signup")+" HTTP " + check.status);
               const members = await check.json();
-              if (!Array.isArray(members)) throw Error("Invalid signup response");
+              if (!Array.isArray(members)) throw Error(t("invalid"));
               const target = op.method === "POST" ? op.body.userId || active : decodeURIComponent(gm[2] || "");
               const exists = members.some(m => m.id === target);
               if (exists === (op.method === "POST")) { await finish(); continue; }
             } else if (sm) {
               const check = await timedFetch(new Request(location.origin+p,{credentials:"same-origin",cache:"no-store"}));
               if (check.status === 404 && op.method === "DELETE") { await finish(); continue; }
-              if (!check.ok) throw Error("Shift check HTTP " + check.status);
+              if (!check.ok) throw Error(t("duty")+" HTTP " + check.status);
               const remote = await check.json();
-              if (!remote?.updatedAt) throw Error("Missing server shift version");
+              if (!remote?.updatedAt) throw Error(t("invalid"));
               if (!op.baseUpdated || String(remote.updatedAt) !== String(op.baseUpdated)) {
                 // Discard should reveal the reviewed server data even offline.
                 for (const [cacheKey, rows] of Object.entries(account.cache)) {
@@ -473,7 +474,7 @@
                 }
                 op.reviewVersion = remote.updatedAt;
                 op.serverTitle = String(remote.title || "");
-                throw Error("Shift changed on the server. Review before applying your change.");
+                throw Error(t("changed"));
               }
             }
           } catch (e) {
@@ -503,13 +504,13 @@
             if (op.method !== "DELETE") options.body = JSON.stringify(op.body);
             const result = await timedFetch(new Request(location.origin+p,options),20000);
             if (!result.ok) {
-              let reason = "Server rejected change (HTTP "+result.status+")";
+              let reason = t("rejected")+" (HTTP "+result.status+")";
               try { reason += ": "+(await result.json()).error; } catch (_) {}
               await block(reason); continue;
             }
             const response = await result.json().catch(()=>null);
             if (op.tempId) {
-              if (!response?.id) { await block("Create reply has no shift ID. Verify server."); continue; }
+              if (!response?.id) { await block(t("lost")); continue; }
               account.ids[op.tempId] = response.id;
             }
             // Keep subsequent edits of this same shift tied to its new version.
@@ -552,7 +553,7 @@
             // A lost reply may mean the write actually succeeded. Signups can
             // be verified idempotently; other writes need explicit review.
             op.state = gm ? "pending" : "blocked";
-            op.reason = "Upload interrupted; verify server before retrying.";
+            op.reason = t("lost");
             await save(); setStatus("offline"); break;
           }
         }
@@ -570,11 +571,11 @@
       if (ok) return json(account.session);
       if (status === "offline" && account) return json(account.session);
       if (status === "signin") return json(null);
-      return fail("Session check unavailable");
+      return fail(t("unavailable"));
     }
     if (u.pathname.startsWith("/api/auth/") && req.method !== "GET") {
       if (account?.queue.length && /sign-out|sign-in|delete-account/.test(u.pathname))
-        return fail("Synchronize or discard pending changes before changing accounts",409);
+        return fail(t("switch"),409);
       const result = await rawFetch(req);
       if (result.ok && /sign-out|delete-account/.test(u.pathname)) {
         await locked(async () => {
@@ -588,10 +589,10 @@
     if (req.method === "GET" && allowedRead(u.pathname)) {
       if (!account || status === "connecting") await validateSession(false);
       try {
-        if (!physicalOnline()) throw new TypeError("No connection");
+        if (!physicalOnline()) throw new TypeError(t("offline"));
         const requestAccount = active;
         const r = await timedFetch(req.clone());
-        if ([502,503,504].includes(r.status)) throw new TypeError("Server unavailable");
+        if ([502,503,504].includes(r.status)) throw new TypeError(t("unavailable"));
         if (r.ok && account && requestAccount === active) {
           try {
             const data = await r.clone().json();
@@ -610,7 +611,7 @@
         return r;
       } catch (_) {
         setStatus("offline");
-        const value = cached(u); return value === undefined ? fail("This view has not been cached yet") : json(value);
+        const value = cached(u); return value === undefined ? fail(t("offlineHint")) : json(value);
       }
     }
     if (allowedWrite(u.pathname,req.method)) {
@@ -618,10 +619,10 @@
       // lost. Probe first; only known-disconnected requests are queued.
       const owner = active;
       const connected = await validateSession(true);
-      if (owner && active !== owner) return fail("Account changed. Reload before editing.",409);
+      if (owner && active !== owner) return fail(t("account"),409);
       if (!connected && status === "offline") return enqueue(req,u);
       if (!connected && status === "signin") return rawFetch(req); // Preserve original online guest/auth-disabled behavior.
-      if (!connected) return fail("Sign in or reconnect to the server");
+      if (!connected) return fail(t("signin"));
       const target = targetId(u.pathname);
       if (target && account?.queue.some(op => shiftOf(op) === target)) {
         const queued = await enqueue(req,u);
@@ -633,7 +634,7 @@
         const url = new URL(req.url);
         url.pathname = path;
         const body = req.body ? await req.arrayBuffer() : undefined;
-        if (active !== owner) return fail("Account changed. Reload before editing.",409);
+        if (active !== owner) return fail(t("account"),409);
         return rawFetch(new Request(url, {method:req.method, headers:req.headers,
           credentials:req.credentials, signal:req.signal, body}));
       }

@@ -30,9 +30,22 @@ Tap the sync status chip to review a blocked change. Changes to other shifts con
 - A lost response from a queued non-idempotent mutation is marked for review, not automatically retried. The server API still lacks atomic compare-and-swap/idempotency, so this preview must not be treated as a fully transactional roster database.
 - A valid online session is required for initial offline caching. Authentication-disabled and guest-only servers can still be used online but are not supported for offline writes. Account changes never replay another account's queued operations.
 - Unsupported writes (calendar administration, note/preset management, account settings, etc.) are online only. Offline stats and other cached read-only data may be stale. Routes, lazy-loaded components and data not previously cached may fail to open offline.
-- Automatic replay is supported when the app is running/resumed. New WebView outbox replay is not guaranteed with the app fully closed or force-stopped. The previous Android native background job is retained only to drain pre-existing native pending changes. Its native calendar is available solely for legacy migration if necessary.
+- Keep the app open or resume it to replay queued edits. The app no longer schedules background uploads.
 - The application shell can be recovered after an offline restart when cached resources are available. End-to-end Android device rendering and actual-server synchronization must still be tested.
 - The cache and outbox reside in app-private device storage; they are not additionally encrypted at rest. Never clear app data or uninstall with pending changes. A first transition from the old debug certificate to a permanent release certificate may require uninstalling after syncing.
+
+## Upgrading from the native calendar
+
+Sync before upgrading if possible. Keep the same application ID and signing certificate. The dashboard continues to use the existing WebView queue and session. The app cancels the retired background job on launch.
+
+If the old database has pending changes, setup appears first. Choose **Export pending edits** and save the JSON to private storage. It may contain sensitive shift details and account IDs. Compare the shift operations and signup requests against the original account on the same server. Apply only changes still needed. This export is a recovery copy with no automatic import, upload or deletion.
+
+You can still open the configured server. Switching servers remains locked while older edits exist, even after export, or if the database is unreadable. If recovery fails, keep the installation and app data intact. Never uninstall to bypass this warning.
+
+## Interface languages
+
+Edit German strings in `src/main/assets/messages/de.json` and mirror each key in English, Czech, Spanish, French and Italian. Run `node scripts/prepare-android-messages.mjs` from the repository root to rebuild the WebView messages. Setup runs this automatically. Dashboard controls prefer the BetterShift locale cookie, then page and browser languages. Setup and native prompts use device preferences with English fallback. Editable OCR headings and duty names remain roster data so a language change cannot change matching or saved titles.
+
 
 ## Scan a duty roster
 

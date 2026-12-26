@@ -19,6 +19,7 @@ import java.util.Collections;
 import android.widget.*;
 import android.view.*;
 public final class WebActivity extends Activity {
+ private String t(String key) { return Messages.get(this,key); }
  private WebView web;
  private String base;
  private final ExecutorService updateWork=Executors.newSingleThreadExecutor();
@@ -27,10 +28,10 @@ public final class WebActivity extends Activity {
  private android.widget.FrameLayout root;
  private void showConnectionError(){
    if(isFinishing()||isDestroyed())return;
-   new AlertDialog.Builder(this).setTitle("BetterShift unavailable")
-     .setMessage("Open the dashboard online at least once to save its interface and calendars for offline use. If already cached, retry after checking the server address.")
-     .setPositiveButton("Retry",(d,w)->web.loadUrl(base+"/"))
-     .setNegativeButton("Server settings",(d,w)->finish()).show();
+   new AlertDialog.Builder(this).setTitle(t("unavailable"))
+      .setMessage(t("offlineHint"))
+     .setPositiveButton(t("retry"),(d,w)->web.loadUrl(base+"/"))
+     .setNegativeButton(t("settings"),(d,w)->finish()).show();
  }
  @Override public void onCreate(Bundle b){
  super.onCreate(b);
@@ -46,6 +47,9 @@ public final class WebActivity extends Activity {
  // Install the offline transport before the site's React bundle and auth client execute.
  if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
    try(InputStream in=getAssets().open("bettershift-offline.js")){
+     try(InputStream messages=getAssets().open("android-i18n.js")){
+       WebViewCompat.addDocumentStartJavaScript(web,Messages.read(messages),Collections.singleton(base));
+     }
      ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
      while((n=in.read(buf))!=-1)out.write(buf,0,n);
      WebViewCompat.addDocumentStartJavaScript(web,out.toString("UTF-8"),Collections.singleton(base));
@@ -63,9 +67,9 @@ public final class WebActivity extends Activity {
              startActivityForResult(picker,601);
            }
          });
-   }catch(Exception e){Toast.makeText(this,"Offline transport could not initialize",Toast.LENGTH_LONG).show();}
+   }catch(Exception e){Toast.makeText(this,t("initFailed"),Toast.LENGTH_LONG).show();}
  }else{
-   Toast.makeText(this,"Update Android System WebView for offline editing support",Toast.LENGTH_LONG).show();
+   Toast.makeText(this,t("updateWebview"),Toast.LENGTH_LONG).show();
  }
  web.setWebChromeClient(new WebChromeClient());
  web.setWebViewClient(new WebViewClient(){
@@ -107,9 +111,9 @@ public final class WebActivity extends Activity {
            }
        if(!isDestroyed()&&web!=null&&cache.sameOrigin(Uri.parse(web.getUrl())))
          web.evaluateJavascript("window.__rosterOCR && window.__rosterOCR("+words.toString()+")",null);
-     }).addOnFailureListener(e->Toast.makeText(this,"OCR failed: "+e.getMessage(),Toast.LENGTH_LONG).show())
+     }).addOnFailureListener(e->Toast.makeText(this,t("ocrFailed"),Toast.LENGTH_LONG).show())
        .addOnCompleteListener(t->recognizer.close());
-   }catch(Exception e){Toast.makeText(this,"Unable to read image",Toast.LENGTH_LONG).show();}
+   }catch(Exception e){Toast.makeText(this,t("ocrFailed"),Toast.LENGTH_LONG).show();}
  }
  private void checkSignedUpdates(){
    SharedPreferences prefs=getSharedPreferences("bettershift-mobile",MODE_PRIVATE);
@@ -123,13 +127,13 @@ public final class WebActivity extends Activity {
        ui.post(()->{
          if(isFinishing()||isDestroyed())return;
          new AlertDialog.Builder(this)
-           .setTitle("BetterShift Android update available")
-           .setMessage(newer.releaseName+"\\nA newer release-signed APK is available on GitHub. Android will verify the signing certificate before upgrading.")
-           .setPositiveButton("Download",(d,w)->{
+           .setTitle(t("available"))
+           .setMessage(newer.releaseName+"\n"+t("updateNotice"))
+           .setPositiveButton(t("download"),(d,w)->{
              try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(newer.downloadUrl)));}
-             catch(Exception e){Toast.makeText(this,"Could not open the APK link",Toast.LENGTH_LONG).show();}
+             catch(Exception e){Toast.makeText(this,t("openFailed"),Toast.LENGTH_LONG).show();}
            })
-           .setNegativeButton("Later",(d,w)->prefs.edit().putInt("dismissedUpdateCode",newer.versionCode).apply())
+           .setNegativeButton(t("later"),(d,w)->prefs.edit().putInt("dismissedUpdateCode",newer.versionCode).apply())
            .show();
        });
      }catch(Exception ignored){ /* Offline or private releases: do not interrupt web use. */ }

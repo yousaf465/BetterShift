@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+node scripts/prepare-android-messages.mjs
 ui=.upstream-ui
 pin=b1703bb5f48a326695e40fe0395fef8a787d099d
 if [[ ! -d "$ui/.git" ]]; then
