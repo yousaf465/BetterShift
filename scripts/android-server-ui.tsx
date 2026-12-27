@@ -50,7 +50,7 @@ function Setup(){
     <h2 className="text-sm font-semibold text-fg-strong">{t("app")}</h2>
     <Button variant="outline" className="w-full justify-start" disabled={!ready} onClick={()=>send("updates")}><RefreshCw/> {t("updates")}</Button>
    </section>
-   <p className="text-center text-xs text-fg-tertiary">BetterShift Android 0.6.2</p>
+   <p className="text-center text-xs text-fg-tertiary">BetterShift Android 0.6.3</p>
   </main>
  </div>
 }

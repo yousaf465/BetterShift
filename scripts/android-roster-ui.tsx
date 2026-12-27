@@ -134,7 +134,7 @@ function Scanner({host, trigger}: {host: HTMLElement; trigger: HTMLElement}) {
       <DialogContent closeLabel={t("close")} portalContainer={host} className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton={!busy}>
         <DialogHeader className="shrink-0 border-b border-line px-4 py-4 pr-12 text-left">
           <DialogTitle>{t("importRoster")}</DialogTitle>
-          <DialogDescription>BetterShift Android 0.6.2 · OCR</DialogDescription>
+          <DialogDescription>BetterShift Android 0.6.3 · OCR</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           <div className="grid gap-3 rounded-xl border border-line bg-surface-panel p-3">

@@ -10,8 +10,8 @@ android {
         applicationId 'com.bettershift.offline'
         minSdk 26
         targetSdk 35
-        versionCode = Integer.parseInt(System.getenv('ANDROID_VERSION_CODE') ?: '7')
-        versionName = System.getenv('ANDROID_VERSION_NAME') ?: '0.6.2'
+        versionCode = Integer.parseInt(System.getenv('ANDROID_VERSION_CODE') ?: '8')
+        versionName = System.getenv('ANDROID_VERSION_NAME') ?: '0.6.3'
     }
 
     signingConfigs {

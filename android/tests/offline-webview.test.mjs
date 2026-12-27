@@ -53,6 +53,14 @@ function environment(shared, server) {
   win.fetch=async req=>{
     if(!server.online)throw new TypeError("Offline");
     const u=new URL(req.url),p=u.pathname,m=req.method;
+    server.requests.push([m,p]);
+    // Model the auth and external-sync responses of the updated server.
+    if(p==="/api/auth/sign-in/social" && m==="POST")
+      return response({url:"https://identity.example.invalid/authorize",redirect:true});
+    if(p==="/api/auth/delete-account" && m==="DELETE")
+      return response({error:"Incorrect password"},401);
+    if(p==="/api/auth/admin/ban-user" && m==="POST")return response({error:"Not found"},404);
+    if(p==="/api/external-syncs/x1/sync" && m==="POST")return response({error:"Forbidden host"},400);
     if(server.rejectCreate && p==="/api/shifts" && m==="POST")return response({error:"Invalid preset"},422);
     if(server.rejectEdit && p==="/api/shifts/server-1" && m==="PUT")return response({},403);
     if(p==="/api/auth/get-session")return response(server.user?{user:{id:server.user,name:server.user},session:{token:"do-not-cache"}}:null);
@@ -97,7 +105,7 @@ function environment(shared, server) {
 const body = data => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
 const put = data => ({...body(data),method:"PUT"});
 function fixture(){
-  return {online:true,user:"account1",created:0,edited:0,signupPosts:0,
+  return {online:true,user:"account1",requests:[],created:0,edited:0,signupPosts:0,
     rows:new Map([["s1",{id:"s1",calendarId:"c1",date:"2026-12-07",title:"Morning",startTime:"08:00",endTime:"14:00",updatedAt:"v1",createdAt:"v1",createdBy:"account1",signups:[]} ]])};
 }
 async function prime(app){
@@ -269,4 +277,45 @@ test("an interrupted create stays blocked after restart without stopping indepen
   app.review();app.click("Discard");await app.click("Confirm discard");
   assert.equal(shared.get("account:account1").queue.length,0);
   assert.equal(server.created,0);
+});
+
+test("current and older auth account transitions are blocked while edits are queued",async()=>{
+  const shared=new Map(),server=fixture(),app=environment(shared,server);
+  await prime(app);server.online=false;
+  await app.fetch("/api/shifts/s1",put({title:"Pending"}));
+  server.online=true;
+  const paths=[
+    ["POST","/api/auth/sign-in/social"],["POST","/api/auth/sign-in/oauth2"],
+    ["POST","/api/auth/sign-up/email"],["POST","/api/auth/sign-out"],
+    ["DELETE","/api/auth/delete-account"],["POST","/api/auth/delete-user"]
+  ];
+  for(const [method,path] of paths){
+    const result=await app.fetch(path,{...body({}),method});
+    assert.equal(result.status,409,path);
+    assert.ok(!server.requests.some(([m,p])=>m===method&&p===path),path);
+  }
+  assert.equal(shared.get("account:account1").queue.length,1);
+  assert.equal(shared.get("active"),"account1");
+});
+
+test("updated server retains authority over auth and external sync responses",async()=>{
+  const shared=new Map(),server=fixture(),app=environment(shared,server);
+  await prime(app);
+  const signin=await app.fetch("/api/auth/sign-in/social",body({provider:"custom-oidc"}));
+  assert.equal(signin.status,200);
+  assert.equal(signin.headers.get("X-BetterShift-Offline"),null);
+  assert.equal((await signin.json()).redirect,true);
+  const cases=[
+    ["DELETE","/api/auth/delete-account",401],
+    ["POST","/api/auth/admin/ban-user",404],
+    ["POST","/api/external-syncs/x1/sync",400]
+  ];
+  for(const [method,path,status] of cases){
+    const result=await app.fetch(path,{...body({}),method});
+    assert.equal(result.status,status,path);
+    assert.equal(result.headers.get("X-BetterShift-Offline"),null);
+  }
+  assert.equal(shared.get("active"),"account1");
+  assert.equal(shared.get("account:account1").queue.length,0);
+  assert.equal(shared.get("account:account1").session.session.token,undefined);
 });

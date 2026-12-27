@@ -8,6 +8,12 @@ Run `node --test android/tests/*.test.mjs` with Node 22.13 or later (built-in SQ
 
 See [offline behavior](android/README.md) and [manual signing](android/SIGNING.md).
 
+## Upstream compatibility
+
+Android 0.6.3 is built from the official [BetterShift main revision 712e84e](https://github.com/panteLx/BetterShift/commit/712e84e31971181cc7273fa526e44ab664c992a7), dated December 25, 2026. The upstream package version at this revision is 3.5.0. This incorporates the seven commits since the earlier UI pin, including the updated UI dependencies. The APK contains the exact upstream repository, revision and version in `assets/upstream-ui.json`, checked before artifact upload.
+
+The server itself is still installed and upgraded separately. The upstream 3.5.0 security changes and the Better Auth 1.7 update take effect on the server when it is upgraded. See the [official upgrade guide](https://github.com/panteLx/BetterShift/blob/712e84e31971181cc7273fa526e44ab664c992a7/docs/UPGRADING.md). Calendar and signup routes were unchanged between the pins. The Android queue continues using those routes, while authentication and external sync remain server-controlled. Custom OIDC provider sign-in redirects have not been verified end to end on Android.
+
 ## Progress
 
 - [x] Separate Android source and restrict workflow permissions. Manual signed artifacts only.
@@ -15,6 +21,7 @@ See [offline behavior](android/README.md) and [manual signing](android/SIGNING.m
 - [x] Edit and save OCR column mappings, require missing times and preserve simultaneous duties. Tested with synthetic rosters on December 25, 2026.
 - [x] Day 4, December 26, 2026. Removed the native calendar and background sync. Added [read-only recovery and six UI languages](android/README.md#upgrading-from-the-native-calendar). All 19 local tests passed, including synthetic SQLite queries and localization checks. Android export and upgrade behavior still need device testing.
 - [x] Day 5, December 27, 2026. All 21 local tests passed. Fixed short dates inheriting the previous shift date and mixed rows losing ordinary duties beside labelled roles. The debug build now checks the APK signature, application ID, version, archive integrity, UI assets, six catalogs and bundled OCR model before upload.
+- [x] Upstream refresh, December 27, 2026. Updated the pin, preserved existing Android storage and capabilities, guarded registration and legacy account deletion against pending edits, and verified the current auth and external-sync response paths with 23 local tests.
 
 ## Verification and remaining checks
 
@@ -24,4 +31,5 @@ The regression suite uses simulated transport, synthetic OCR text coordinates an
 
 1. Sign in online and open the dashboard. Restart offline, edit two shifts and reconnect after changing one on another client. Verify independent replay, conflict review and account isolation.
 2. Scan a synthetic image with adjacent duties and a blank time. Verify the review prompt, overnight dates and duplicate prevention against the server.
-3. Upgrade a same-certificate installation with synthetic pending legacy data. Check the warning, private export, retained originals and WebView queue. Verify translated controls, theme and file picker on a physical device.
+3. On a configured test server running the updated upstream revision, verify local login and any configured OIDC provider, then confirm rejected account deletion and external sync requests are reported by the original UI.
+4. Upgrade a same-certificate installation with synthetic pending legacy data. Check the warning, private export, retained originals and WebView queue. Verify translated controls, theme and file picker on a physical device.

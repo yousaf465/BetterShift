@@ -47,7 +47,7 @@ jobs:
           node --test android/tests/*.test.mjs
       - name: Build and validate debug APK
         env:
-          ANDROID_VERSION_NAME: '0.6.2'
+          ANDROID_VERSION_NAME: '0.6.3'
         run: |
           gradle --no-daemon :android:assembleDebug
           APK=android/build/outputs/apk/debug/android-debug.apk
@@ -59,7 +59,7 @@ jobs:
       - name: Upload debug build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BetterShift-Android-v0.6.2-debug
+          name: BetterShift-Android-v0.6.3-debug
           path: android/build/outputs/apk/debug/android-debug.apk
           retention-days: 30
           if-no-files-found: error
@@ -67,7 +67,7 @@ jobs:
       - name: Smoke-test release signing with a disposable CI key
         if: github.event_name == 'pull_request'
         env:
-          ANDROID_VERSION_NAME: '0.6.2-ci'
+          ANDROID_VERSION_NAME: '0.6.3-ci'
         run: |
           # This key is generated only for a disposable build verification.
           # It is NEVER uploaded, published, or used for installable releases.
@@ -112,7 +112,7 @@ jobs:
       - name: Build signed release APK
         if: steps.signing.outputs.enabled == 'true'
         env:
-          ANDROID_VERSION_NAME: '0.6.2'
+          ANDROID_VERSION_NAME: '0.6.3'
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

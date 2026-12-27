@@ -574,7 +574,11 @@
       return fail(t("unavailable"));
     }
     if (u.pathname.startsWith("/api/auth/") && req.method !== "GET") {
-      if (account?.queue.length && /sign-out|sign-in|delete-account/.test(u.pathname))
+      // Allow the server to own authentication, but do not start a new
+      // session or delete an account while unsynchronized edits remain.
+      // Better Auth 1.7 uses sign-in/social for custom OIDC; older servers
+      // also expose sign-in/oauth2 and may expose delete-user.
+      if (account?.queue.length && /^\/api\/auth\/(?:sign-out|sign-in|sign-up|delete-account|delete-user)(?:\/|$)/.test(u.pathname))
         return fail(t("switch"),409);
       const result = await rawFetch(req);
       if (result.ok && /sign-out|delete-account/.test(u.pathname)) {

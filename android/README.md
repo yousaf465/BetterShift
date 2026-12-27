@@ -1,4 +1,4 @@
-# BetterShift Android — offline WebView (0.6.2 preview)
+# BetterShift Android — offline WebView (0.6.3 preview)
 
 The app opens the **actual BetterShift web dashboard** from your configured self-hosted server. It does not duplicate the React calendar, dialogs, themes, fonts or icons in a native UI. Android launcher artwork is copied from the repository's original BetterShift PNG during the build.
 
@@ -11,7 +11,7 @@ The app opens the **actual BetterShift web dashboard** from your configured self
 5. Disconnect the network. The same dashboard stays open. Supported changes appear immediately in the original web UI and are durably saved on the device. A small themed status chip displays pending or conflicting changes.
 6. Reconnect to the **same server and account**. While the WebView is open or resumed, the queue automatically synchronizes, and normal dashboard polling refreshes the latest server data.
 
-There is no new server endpoint or Docker image requirement for this transport: it uses the existing scheduler and Better Auth session endpoints. An older instance must already expose the API capabilities that a specific action needs. Exact online UI always follows the version installed on that server.
+There is no new server endpoint or Docker image requirement for this transport: it uses the existing scheduler and Better Auth session endpoints. An older instance must already expose the API capabilities that a specific action needs. Exact online UI always follows the version installed on that server. Android 0.6.3 bundles the scanner and connection-screen components from upstream 3.5.0 main (commit `712e84e`), including Better Auth 1.7-era dependencies. Upgrade the self-hosted server separately to receive its security fixes. Online-only authentication and external sync requests are forwarded unchanged; sign-in, sign-up, sign-out and account deletion are blocked while offline edits remain. Login with an external identity provider has not been verified on Android; external HTTPS navigation currently opens the browser.
 
 ## Review a sync conflict
 
