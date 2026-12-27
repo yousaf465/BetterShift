@@ -262,6 +262,8 @@
     "calendarOwn": "Vista propia para este calendario",
     "calendarOwnHint": "Se aplica a todas las personas con acceso a este calendario.",
     "calendarOffNote": "Aquí cada persona ve su vista personal. La tuya se ajusta en «Mi vista».",
+    "defaultViewMode": "Vista predeterminada",
+    "defaultViewModeHint": "Vista inicial para quienes aún no han elegido una en su dispositivo",
     "calendarLocked": "Definida para este calendario. Solo quienes gestionan el calendario pueden cambiarla.",
     "limitAuto": "Auto"
   },
@@ -415,6 +417,7 @@
     "deleteAccountConfirm": "¿Estás seguro de que quieres eliminar tu cuenta? Esta acción no se puede deshacer.",
     "loginSuccess": "Sesión iniciada con éxito",
     "loginError": "Error al iniciar sesión",
+    "accountNotLinked": "Ya existe una cuenta con este correo. Inicia sesión con correo y contraseña y conecta el proveedor en tu perfil, en «Métodos de inicio de sesión».",
     "accountBanned": "Cuenta baneada",
     "continueAsGuest": "Continuar como invitado",
     "registrationDisabled": "Registro desactivado",
@@ -838,6 +841,15 @@
     "stampHint": "Toca un día para añadir {title}; vuelve a tocar para quitarlo.",
     "stampHintMulti": "Toca un día para añadir {count} preajustes; vuelve a tocar para quitarlos.",
     "multiSelect": "Selección múltiple",
+    "rangeMode": "Rango",
+    "rangeHintStart": "Toca el primer día",
+    "rangeHintEnd": "Toca el último día",
+    "rangeSummary": "{count, plural, one {# turno} other {# turnos}}",
+    "rangeCreate": "Crear",
+    "rangeCancel": "Cancelar",
+    "rangeResult": "{created} creados, {skipped} omitidos",
+    "rangeTooMany": "Máximo 366 días",
+    "rangeWeekdays": "Días de la semana",
     "addShiftManually": "Añadir turno manualmente",
     "sheetDescription": "Turnos y notas del día seleccionado",
     "sheetExpand": "Ampliar",
@@ -1014,6 +1026,8 @@
   "authPage": {
     "loginSubtitle": "Continúa a tus calendarios",
     "signInWith": "Iniciar sesión con {provider}",
+    "redirecting": "Redirigiendo a tu proveedor…",
+    "usePasswordInstead": "Iniciar sesión con contraseña",
     "registerTitle": "Crear cuenta",
     "registerSubtitle": "Después iniciarás sesión directamente",
     "passwordHint": "Al menos 8 caracteres",
@@ -1059,6 +1073,10 @@
     "accountsTitle": "Métodos de inicio de sesión",
     "accountsHint": "Puedes iniciar sesión con estas cuentas.",
     "connectedSince": "Conectado desde {date}",
+    "connectHint": "Conecta más métodos de inicio de sesión. El correo del proveedor debe coincidir con el de tu cuenta.",
+    "connect": "Conectar",
+    "connectError": "Error al conectar",
+    "connectEmailMismatch": "El correo del proveedor no coincide con el de tu cuenta",
     "passwordNote": "Los demás dispositivos siguen conectados.",
     "sessionsTitle": "Dispositivos conectados",
     "sessionsHint": "Cerrar sesión la finaliza de inmediato.",
@@ -1295,7 +1313,8 @@
       "manageShares": "Gestionar comparticiones",
       "manageGuestAccess": "Gestionar acceso de invitados y enlaces",
       "manageCalendarSettings": "Gestionar ajustes del calendario",
-      "manageCustomFields": "Gestionar campos personalizados"
+      "manageCustomFields": "Gestionar campos personalizados",
+      "manageAnnouncements": "Gestionar anuncios"
     },
     "capabilityHints": {
       "viewShifts": "Ver el calendario y sus turnos",
@@ -1319,7 +1338,8 @@
       "manageShares": "Decidir quién tiene acceso al calendario",
       "manageGuestAccess": "Controlar el acceso público y los enlaces de acceso",
       "manageCalendarSettings": "Cambiar el nombre, color y otros ajustes",
-      "manageCustomFields": "Crear y modificar campos adicionales para turnos y ajustes preestablecidos"
+      "manageCustomFields": "Crear y modificar campos adicionales para turnos y ajustes preestablecidos",
+      "manageAnnouncements": "Crear, modificar y eliminar anuncios de este calendario"
     }
   },
   "customFields": {
@@ -1367,5 +1387,13 @@
   },
   "announcements": {
     "dismiss": "Ocultar anuncio"
+  },
+  "calendarAnnouncements": {
+    "saveFailed": "No se pudo guardar el anuncio",
+    "deleteFailed": "No se pudo eliminar el anuncio",
+    "title": "Anuncios",
+    "description": "Avisos que solo se muestran en este calendario",
+    "empty": "Aún no hay anuncios para este calendario",
+    "addButton": "Añadir anuncio"
   }
 }

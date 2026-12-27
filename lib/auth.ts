@@ -18,6 +18,7 @@ import {
   CUSTOM_OIDC_CLIENT_SECRET,
   CUSTOM_OIDC_ISSUER,
   CUSTOM_OIDC_SCOPES,
+  CUSTOM_OIDC_PKCE,
   SESSION_MAX_AGE,
   SESSION_UPDATE_AGE,
   BETTER_AUTH_TRUSTED_ORIGINS,
@@ -26,6 +27,27 @@ import {
 } from "@/lib/auth/env";
 
 export const auth = betterAuth({
+  // The admin plugin's HTTP endpoints only check "is an admin" and would bypass
+  // the rules in lib/auth/admin.ts. The app calls them server-side (auth.api)
+  // from app/api/admin/**, which this list does not affect.
+  disabledPaths: [
+    "/admin/ban-user",
+    "/admin/create-user",
+    "/admin/get-user",
+    "/admin/has-permission",
+    "/admin/impersonate-user",
+    "/admin/list-user-sessions",
+    "/admin/list-users",
+    "/admin/remove-user",
+    "/admin/revoke-user-session",
+    "/admin/revoke-user-sessions",
+    "/admin/set-role",
+    "/admin/set-user-password",
+    "/admin/stop-impersonating",
+    "/admin/unban-user",
+    "/admin/update-user",
+  ],
+
   // Base URL configuration (critical for reverse proxy setups)
   baseURL: BETTER_AUTH_URL,
   basePath: "/api/auth",
@@ -91,7 +113,11 @@ export const auth = betterAuth({
                 providerId: "custom-oidc",
                 clientId: CUSTOM_OIDC_CLIENT_ID,
                 clientSecret: CUSTOM_OIDC_CLIENT_SECRET!,
+                // Keeps the URL self-hosters registered with their provider
+                // before better-auth 1.7; the route there forwards it.
+                redirectURI: `${BETTER_AUTH_URL.replace(/\/+$/, "")}/api/auth/oauth2/callback/custom-oidc`,
                 discoveryUrl: CUSTOM_OIDC_ISSUER!,
+                pkce: CUSTOM_OIDC_PKCE,
                 scopes: CUSTOM_OIDC_SCOPES?.split(" ") || [
                   "openid",
                   "profile",
@@ -131,9 +157,8 @@ export const auth = betterAuth({
       enabled: true,
       updateEmailWithoutVerification: true,
     },
-    deleteUser: {
-      enabled: true,
-    },
+    // No deleteUser here: better-auth's own endpoint skips the password check for
+    // fresh sessions. Accounts are deleted through /api/auth/delete-account.
     additionalFields: {
       // Set on admin-created accounts (see POST /api/admin/users); input: false
       // blocks self-signup from setting it, but not the admin plugin's `data`

@@ -262,6 +262,8 @@
     "calendarOwn": "Affichage propre à ce calendrier",
     "calendarOwnHint": "S’applique à toutes les personnes ayant accès à ce calendrier.",
     "calendarOffNote": "Chacun voit ici son affichage personnel. Le vôtre se règle dans « Mon affichage ».",
+    "defaultViewMode": "Affichage par défaut",
+    "defaultViewModeHint": "Affichage de départ pour ceux qui n’en ont pas encore choisi sur leur appareil",
     "calendarLocked": "Défini pour ce calendrier. Seules les personnes qui gèrent le calendrier peuvent le modifier.",
     "limitAuto": "Auto"
   },
@@ -415,6 +417,7 @@
     "deleteAccountConfirm": "Voulez-vous vraiment supprimer votre compte ? Cette action est irréversible.",
     "loginSuccess": "Connexion réussie",
     "loginError": "Échec de la connexion",
+    "accountNotLinked": "Un compte avec cet e-mail existe déjà. Connecte-toi avec e-mail et mot de passe, puis associe le fournisseur dans ton profil sous « Méthodes de connexion ».",
     "accountBanned": "Compte banni",
     "continueAsGuest": "Continuer en tant qu'invité",
     "registrationDisabled": "Inscription désactivée",
@@ -838,6 +841,15 @@
     "stampHint": "Touchez un jour pour ajouter {title}, touchez à nouveau pour le retirer.",
     "stampHintMulti": "Touchez un jour pour ajouter {count} modèles, touchez à nouveau pour les retirer.",
     "multiSelect": "Sélection multiple",
+    "rangeMode": "Plage",
+    "rangeHintStart": "Touchez le premier jour",
+    "rangeHintEnd": "Touchez le dernier jour",
+    "rangeSummary": "{count, plural, one {# service} other {# services}}",
+    "rangeCreate": "Créer",
+    "rangeCancel": "Annuler",
+    "rangeResult": "{created} créés, {skipped} ignorés",
+    "rangeTooMany": "366 jours maximum",
+    "rangeWeekdays": "Jours de la semaine",
     "addShiftManually": "Ajouter un service manuellement",
     "sheetDescription": "Services et notes du jour sélectionné",
     "sheetExpand": "Agrandir",
@@ -1014,6 +1026,8 @@
   "authPage": {
     "loginSubtitle": "Accéder à vos calendriers",
     "signInWith": "Se connecter avec {provider}",
+    "redirecting": "Redirection vers votre fournisseur…",
+    "usePasswordInstead": "Se connecter avec un mot de passe",
     "registerTitle": "Créer un compte",
     "registerSubtitle": "Vous serez connecté directement ensuite",
     "passwordHint": "Au moins 8 caractères",
@@ -1059,6 +1073,10 @@
     "accountsTitle": "Méthodes de connexion",
     "accountsHint": "Vous pouvez vous connecter avec ces comptes.",
     "connectedSince": "Connecté depuis le {date}",
+    "connectHint": "Associe d'autres méthodes de connexion. L'e-mail du fournisseur doit correspondre à celui de ton compte.",
+    "connect": "Associer",
+    "connectError": "Échec de l'association",
+    "connectEmailMismatch": "L'e-mail du fournisseur ne correspond pas à celui de ton compte",
     "passwordNote": "Les autres appareils restent connectés.",
     "sessionsTitle": "Appareils connectés",
     "sessionsHint": "La déconnexion met fin à la session immédiatement.",
@@ -1295,7 +1313,8 @@
       "manageShares": "Gérer les partages",
       "manageGuestAccess": "Gérer l'accès invité et les liens",
       "manageCalendarSettings": "Gérer les paramètres du calendrier",
-      "manageCustomFields": "Gérer les champs personnalisés"
+      "manageCustomFields": "Gérer les champs personnalisés",
+      "manageAnnouncements": "Gérer les annonces"
     },
     "capabilityHints": {
       "viewShifts": "Voir le calendrier et ses créneaux",
@@ -1319,7 +1338,8 @@
       "manageShares": "Décider qui a accès au calendrier",
       "manageGuestAccess": "Contrôler l'accès public et les liens d'accès",
       "manageCalendarSettings": "Modifier le nom, la couleur et d'autres paramètres",
-      "manageCustomFields": "Créer et modifier des champs supplémentaires pour les services et les préréglages"
+      "manageCustomFields": "Créer et modifier des champs supplémentaires pour les services et les préréglages",
+      "manageAnnouncements": "Créer, modifier et supprimer les annonces de ce calendrier"
     }
   },
   "customFields": {
@@ -1367,5 +1387,13 @@
   },
   "announcements": {
     "dismiss": "Masquer l'annonce"
+  },
+  "calendarAnnouncements": {
+    "saveFailed": "Impossible d'enregistrer l'annonce",
+    "deleteFailed": "Impossible de supprimer l'annonce",
+    "title": "Annonces",
+    "description": "Avis affichés uniquement dans ce calendrier",
+    "empty": "Aucune annonce pour ce calendrier pour le moment",
+    "addButton": "Ajouter une annonce"
   }
 }

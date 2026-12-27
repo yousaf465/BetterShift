@@ -262,6 +262,8 @@
     "calendarOwn": "Vlastní zobrazení pro tento kalendář",
     "calendarOwnHint": "Platí pro všechny, kdo mají k tomuto kalendáři přístup.",
     "calendarOffNote": "Každý tu vidí své osobní zobrazení. To vaše nastavíte v „Moje zobrazení“.",
+    "defaultViewMode": "Výchozí zobrazení",
+    "defaultViewModeHint": "Úvodní zobrazení pro všechny, kdo si na svém zařízení ještě žádné nevybrali",
     "calendarLocked": "Nastaveno pro tento kalendář. Změnit ho mohou jen ti, kdo kalendář spravují.",
     "limitAuto": "Auto"
   },
@@ -415,6 +417,7 @@
     "deleteAccountConfirm": "Opravdu chcete smazat svůj účet? Tuto akci nelze vrátit zpět.",
     "loginSuccess": "Úspěšně přihlášeno",
     "loginError": "Přihlášení se nezdařilo",
+    "accountNotLinked": "Účet s tímto e-mailem již existuje. Přihlas se e-mailem a heslem a poskytovatele připoj v profilu v části „Způsoby přihlášení“.",
     "accountBanned": "Účet zablokován",
     "continueAsGuest": "Pokračovat jako host",
     "registrationDisabled": "Registrace zakázána",
@@ -838,6 +841,15 @@
     "stampHint": "Klepnutím na den přidáte {title}, dalším klepnutím ji odeberete.",
     "stampHintMulti": "Klepnutím na den přidáte {count} předvoleb, dalším klepnutím je odeberete.",
     "multiSelect": "Vícenásobný výběr",
+    "rangeMode": "Rozsah",
+    "rangeHintStart": "Klepněte na první den",
+    "rangeHintEnd": "Klepněte na poslední den",
+    "rangeSummary": "{count, plural, one {# směna} few {# směny} other {# směn}}",
+    "rangeCreate": "Vytvořit",
+    "rangeCancel": "Zrušit",
+    "rangeResult": "{created} vytvořeno, {skipped} přeskočeno",
+    "rangeTooMany": "Maximálně 366 dnů",
+    "rangeWeekdays": "Dny v týdnu",
     "addShiftManually": "Přidat směnu ručně",
     "sheetDescription": "Směny a poznámky vybraného dne",
     "sheetExpand": "Rozbalit",
@@ -1014,6 +1026,8 @@
   "authPage": {
     "loginSubtitle": "Pokračovat ke kalendářům",
     "signInWith": "Přihlásit se přes {provider}",
+    "redirecting": "Přesměrování k poskytovateli…",
+    "usePasswordInstead": "Přihlásit se heslem",
     "registerTitle": "Vytvořit účet",
     "registerSubtitle": "Poté budete rovnou přihlášeni",
     "passwordHint": "Alespoň 8 znaků",
@@ -1059,6 +1073,10 @@
     "accountsTitle": "Způsoby přihlášení",
     "accountsHint": "Pomocí těchto účtů se můžete přihlásit.",
     "connectedSince": "Propojeno od {date}",
+    "connectHint": "Připoj další způsoby přihlášení. E-mail poskytovatele musí odpovídat e-mailu tvého účtu.",
+    "connect": "Připojit",
+    "connectError": "Připojení se nezdařilo",
+    "connectEmailMismatch": "E-mail poskytovatele neodpovídá e-mailu tvého účtu",
     "passwordNote": "Ostatní zařízení zůstanou přihlášená.",
     "sessionsTitle": "Přihlášená zařízení",
     "sessionsHint": "Odhlášení relaci okamžitě ukončí.",
@@ -1295,7 +1313,8 @@
       "manageShares": "Spravovat sdílení",
       "manageGuestAccess": "Spravovat hostovský přístup a odkazy",
       "manageCalendarSettings": "Spravovat nastavení kalendáře",
-      "manageCustomFields": "Spravovat vlastní pole"
+      "manageCustomFields": "Spravovat vlastní pole",
+      "manageAnnouncements": "Spravovat oznámení"
     },
     "capabilityHints": {
       "viewShifts": "Vidět kalendář a jeho směny",
@@ -1319,7 +1338,8 @@
       "manageShares": "Rozhodovat, kdo má přístup ke kalendáři",
       "manageGuestAccess": "Řídit veřejný přístup a přístupové odkazy",
       "manageCalendarSettings": "Měnit název, barvu a další nastavení",
-      "manageCustomFields": "Vytvářet a upravovat další pole pro směny a předvolby"
+      "manageCustomFields": "Vytvářet a upravovat další pole pro směny a předvolby",
+      "manageAnnouncements": "Vytvářet, upravovat a mazat oznámení tohoto kalendáře"
     }
   },
   "customFields": {
@@ -1367,5 +1387,13 @@
   },
   "announcements": {
     "dismiss": "Skrýt oznámení"
+  },
+  "calendarAnnouncements": {
+    "saveFailed": "Oznámení se nepodařilo uložit",
+    "deleteFailed": "Oznámení se nepodařilo smazat",
+    "title": "Oznámení",
+    "description": "Upozornění zobrazená pouze v tomto kalendáři",
+    "empty": "Pro tento kalendář zatím nejsou žádná oznámení",
+    "addButton": "Přidat oznámení"
   }
 }

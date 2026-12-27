@@ -262,6 +262,8 @@
     "calendarOwn": "Own view for this calendar",
     "calendarOwnHint": "Applies to everyone with access to this calendar.",
     "calendarOffNote": "Everyone sees their personal view here. You set yours under “My view”.",
+    "defaultViewMode": "Default view",
+    "defaultViewModeHint": "Starting view for everyone who has not picked one on their device yet",
     "calendarLocked": "Set for this calendar. Only people who manage the calendar can change it.",
     "limitAuto": "Auto"
   },
@@ -415,6 +417,7 @@
     "deleteAccountConfirm": "Are you sure you want to delete your account? This action cannot be undone.",
     "loginSuccess": "Signed in successfully",
     "loginError": "Sign in failed",
+    "accountNotLinked": "An account with this email already exists. Sign in with email and password, then connect the provider in your profile under “Sign-in methods”.",
     "accountBanned": "Account Banned",
     "continueAsGuest": "Continue as Guest",
     "registrationDisabled": "Registration Disabled",
@@ -838,6 +841,15 @@
     "stampHint": "Tap a day to add {title}, tap again to remove it.",
     "stampHintMulti": "Tap a day to add {count} presets, tap again to remove them.",
     "multiSelect": "Multi-select",
+    "rangeMode": "Range",
+    "rangeHintStart": "Tap the first day",
+    "rangeHintEnd": "Tap the last day",
+    "rangeSummary": "{count, plural, one {# shift} other {# shifts}}",
+    "rangeCreate": "Create",
+    "rangeCancel": "Cancel",
+    "rangeResult": "{created} created, {skipped} skipped",
+    "rangeTooMany": "Max. 366 days",
+    "rangeWeekdays": "Weekdays",
     "addShiftManually": "Add shift manually",
     "sheetDescription": "Shifts and notes for the selected day",
     "sheetExpand": "Expand",
@@ -1014,6 +1026,8 @@
   "authPage": {
     "loginSubtitle": "Continue to your calendars",
     "signInWith": "Sign in with {provider}",
+    "redirecting": "Redirecting to your provider…",
+    "usePasswordInstead": "Sign in with a password instead",
     "registerTitle": "Create account",
     "registerSubtitle": "You'll be signed in right away",
     "passwordHint": "At least 8 characters",
@@ -1059,6 +1073,10 @@
     "accountsTitle": "Sign-in methods",
     "accountsHint": "You can sign in with these accounts.",
     "connectedSince": "Connected since {date}",
+    "connectHint": "Connect more sign-in methods. The provider's email must match your account's email.",
+    "connect": "Connect",
+    "connectError": "Connecting failed",
+    "connectEmailMismatch": "The provider's email does not match your account's email",
     "passwordNote": "Other devices stay signed in.",
     "sessionsTitle": "Signed-in devices",
     "sessionsHint": "Signing out ends the session immediately.",
@@ -1295,7 +1313,8 @@
       "manageShares": "Manage sharing",
       "manageGuestAccess": "Manage guest access & links",
       "manageCalendarSettings": "Manage calendar settings",
-      "manageCustomFields": "Manage custom fields"
+      "manageCustomFields": "Manage custom fields",
+      "manageAnnouncements": "Manage announcements"
     },
     "capabilityHints": {
       "viewShifts": "See the calendar and its shifts",
@@ -1319,7 +1338,8 @@
       "manageShares": "Decide who has access to the calendar",
       "manageGuestAccess": "Control public access and access links",
       "manageCalendarSettings": "Change the name, color and other settings",
-      "manageCustomFields": "Create and change extra fields for shifts and presets"
+      "manageCustomFields": "Create and change extra fields for shifts and presets",
+      "manageAnnouncements": "Create, change and delete announcements for this calendar"
     }
   },
   "customFields": {
@@ -1367,5 +1387,13 @@
   },
   "announcements": {
     "dismiss": "Dismiss announcement"
+  },
+  "calendarAnnouncements": {
+    "saveFailed": "Could not save the announcement",
+    "deleteFailed": "Could not delete the announcement",
+    "title": "Announcements",
+    "description": "Notices shown only in this calendar",
+    "empty": "No announcements for this calendar yet",
+    "addButton": "Add announcement"
   }
 }
