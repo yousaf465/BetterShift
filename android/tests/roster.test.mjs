@@ -67,3 +67,16 @@ test("invalid labels, times and dates cannot produce importable duties",()=>{
   assert.deepEqual(scan(rows,[row]).map(d=>d.date),["2026-12-31","2027-01-01"]);
   assert.equal(readyToImport({...row,date:"2026-02-31"}),false);
 });
+
+test("short numeric dates use their own month and malformed dates clear continuation",()=>{
+  const rows=[["Date","Desk"],["01/12/26","Other"],["02/12","Unit7"],
+    ["03.12","Unit7"],["04/xx","Unit7"],["","Unit7"],["31/02","Unit7"]];
+  assert.deepEqual(scan(rows,[mapping("Desk","Support")]).map(d=>d.date),
+    ["2026-12-02","2026-12-03"]);
+});
+
+test("parenthesized custom headings work alongside explicit role annotations",()=>{
+  const rows=[["Date","Cover (late)","Desk"],["01","Unit7","Dr Unit7 (Backup)"]];
+  const duties=scan(rows,[mapping("Cover (late)","Support"),mapping("Desk","Desk"),mapping("Backup","Backup")]);
+  assert.deepEqual(duties.map(d=>d.type).sort(),["Backup","Support"]);
+});

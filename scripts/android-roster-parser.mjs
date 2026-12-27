@@ -100,16 +100,21 @@ export function parse(words,year,month,names,columns=preset("medical")) {
   }
   for (const row of rowsOf(words)) {
     const line = row.map(w=>w.text).join(" ");
-    const full = line.match(/^(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4}|\d{2})\b/);
+    const full = line.match(/^(\d{1,2})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*(\d{4}|\d{2}))?(?=\s|$)(?!\s*[-/.])/);
     const iso = line.match(/^(\d{4})-(\d\d)-(\d\d)\b/);
+    // Never treat a broken date as a continuation of the previous row.
+    if (!full && !iso && /^\d+\s*[-/.]/.test(line)) {
+      date="";
+      continue;
+    }
     const day = line.match(/^(\d{1,2})(?=\s|$)/);
     if (full || iso || day) {
-      const yy = iso ? +iso[1] : full ? +full[3]+(full[3].length===2 ? 2000 : 0) : year;
+      const yy = iso ? +iso[1] : full?.[3] ? +full[3]+(full[3].length===2 ? 2000 : 0) : year;
       const mm = iso ? +iso[2] : full ? +full[2] : month;
       const dd = +(iso?.[3] ?? full?.[1] ?? day[1]);
       date = [yy,String(mm).padStart(2,"0"),String(dd).padStart(2,"0")].join("-");
       if (!validDate(date)) date="";
-    } else if (!line.includes("(")) {
+    } else if (!/\bDr\.?\s+[^()]+\(/i.test(line)) {
       const next = anchors(row,mappings);
       if (next.length) {
         header=next;
@@ -128,13 +133,15 @@ export function parse(words,year,month,names,columns=preset("medical")) {
     if (!date) continue;
     // Labelled roles can appear on a continuation line in radiology rosters.
     const roles = [...line.matchAll(/\bDr\.?\s+([^()]+?)\s*\(([^()]+)\)/gi)];
-    if (roles.length) {
-      for (const [,name,role] of roles) emit(mappings.get(key(role)),name);
-      continue;
-    }
+    for (const [,name,role] of roles) emit(mappings.get(key(role)),name);
     if (!header.length) continue;
     const cells=header.map(()=>[]);
+    // Exclude only annotated spans. Adjacent columns may contain ordinary duties.
+    let offset=0;
     for (const w of row) {
+      const start=offset;
+      offset+=w.text.length+1;
+      if (roles.some(r=>start<r.index+r[0].length && offset-1>r.index)) continue;
       if (w.x<left || (w===row[0] && (full || iso || day))) continue;
       const index=header.findIndex((c,i)=>!header[i+1] || w.x<(c.x+header[i+1].x)/2);
       cells[index].push(w.text);

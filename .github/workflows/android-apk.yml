@@ -48,7 +48,14 @@ jobs:
       - name: Build and validate debug APK
         env:
           ANDROID_VERSION_NAME: '0.6.2'
-        run: gradle --no-daemon :android:assembleDebug
+        run: |
+          gradle --no-daemon :android:assembleDebug
+          APK=android/build/outputs/apk/debug/android-debug.apk
+          TOOLS="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify --verbose "$APK"
+          "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.bettershift.offline' versionCode='$ANDROID_VERSION_CODE' versionName='$ANDROID_VERSION_NAME'" "$RUNNER_TEMP/badging.txt"
+          python3 scripts/check-apk.py "$APK"
       - name: Upload debug build artifact
         uses: actions/upload-artifact@v4
         with:
